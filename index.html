@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Macar Depo">
+<title>Macar Depo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<style>
+:root{
+  --zemin:#0b0b0c; --kart:#161618; --kart2:#1f1f22; --cizgi:#2b2b2f; --yazi:#f5f5f7; --soluk:#8e8e93; --soluk2:#5c5c61;
+  --beyaz:#ffffff; --kirmizi:#ff453a; --kirmizi-zemin:rgba(255,69,58,.12);
+  --ust:env(safe-area-inset-top,0px); --alt:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--zemin);color:var(--yazi);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.gizli{display:none!important}
+svg.ik{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---- açılış / giriş ---- */
+.ekran-giris{min-height:100%;display:flex;align-items:center;justify-content:center;padding:calc(24px + var(--ust)) 22px calc(24px + var(--alt))}
+.giris-kart{width:100%;max-width:380px}
+.giris-kart .logo{width:64px;height:64px;border-radius:18px;margin-bottom:22px}
+.giris-kart h1{font-size:30px;font-weight:700;letter-spacing:-.6px;margin:0 0 6px}
+.giris-kart p{color:var(--soluk);margin:0 0 26px;font-size:15.5px;line-height:1.45}
+.alan{display:block;margin-bottom:14px}
+.alan span{display:block;font-size:13px;color:var(--soluk);margin:0 0 7px 2px;font-weight:500}
+.girdi{width:100%;background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;padding:15px 16px;font-size:17px;outline:none;color:var(--yazi)}
+.girdi:focus{border-color:#6e6e73}
+.girdi::placeholder{color:var(--soluk2)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:16px;border-radius:14px;background:var(--beyaz);color:#000;font-size:17px;font-weight:600}
+.btn:active{opacity:.8}
+.btn:disabled{opacity:.4}
+.btn.ikinci{background:var(--kart2);color:var(--yazi)}
+.btn.tehlike{background:var(--kart2);color:var(--kirmizi)}
+.hata{color:var(--kirmizi);font-size:14px;min-height:20px;margin:4px 2px 10px}
+
+/* ---- uygulama iskeleti ---- */
+.uyg{height:100%;display:flex;flex-direction:column}
+.ust{padding:calc(14px + var(--ust)) 18px 10px;background:linear-gradient(var(--zemin) 80%,rgba(11,11,12,0));position:relative;z-index:5}
+.ust-satir{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.ust h1{font-size:30px;font-weight:700;letter-spacing:-.6px;margin:0}
+.ust .durum{display:flex;align-items:center;gap:7px;color:var(--soluk);font-size:13px}
+.nokta{width:8px;height:8px;border-radius:50%;background:var(--soluk2)}
+.nokta.bagli{background:#d1d1d6}
+.nokta.yok{background:var(--kirmizi)}
+.ara{display:flex;align-items:center;gap:10px;background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;padding:0 14px}
+.ara svg{color:var(--soluk)}
+.ara input{flex:1;background:none;border:0;outline:none;padding:13px 0;font-size:17px;min-width:0}
+.ara input::placeholder{color:var(--soluk2)}
+.ara .temizle{color:var(--soluk);padding:6px;margin-right:-6px}
+.cipler{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}
+.cipler::-webkit-scrollbar{display:none}
+.cip{white-space:nowrap;padding:8px 14px;border-radius:999px;background:var(--kart);border:1px solid var(--cizgi);font-size:14px;color:var(--soluk)}
+.cip.aktif{background:var(--beyaz);color:#000;border-color:var(--beyaz);font-weight:600}
+.cip.kirmizi{color:var(--kirmizi);border-color:rgba(255,69,58,.4)}
+.cip.kirmizi.aktif{background:var(--kirmizi);color:#fff;border-color:var(--kirmizi)}
+
+.icerik{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 18px calc(110px + var(--alt))}
+.sayfa{display:none}
+.sayfa.aktif{display:block}
+.bolum{font-size:13px;color:var(--soluk);text-transform:uppercase;letter-spacing:.6px;font-weight:600;margin:18px 4px 8px}
+.liste{background:var(--kart);border-radius:16px;overflow:hidden}
+.satir{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--cizgi);width:100%;text-align:left}
+.satir:first-child{border-top:0}
+.satir:active{background:var(--kart2)}
+.satir .orta{flex:1;min-width:0}
+.satir .ad{font-size:17px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.satir .alt-yazi{font-size:13.5px;color:var(--soluk);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.satir .sayi{text-align:right;flex:none}
+.satir .sayi b{display:block;font-size:22px;font-weight:600;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.satir .sayi small{font-size:12.5px;color:var(--soluk)}
+.satir.az .sayi b{color:var(--kirmizi)}
+.satir.az .ad::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--kirmizi);margin-left:8px;vertical-align:3px}
+.bos{color:var(--soluk);text-align:center;padding:50px 20px;font-size:15.5px;line-height:1.5}
+.bos b{color:var(--yazi);display:block;font-size:18px;margin-bottom:6px}
+.uyari-serit{display:flex;align-items:center;gap:10px;background:var(--kirmizi-zemin);color:var(--kirmizi);border-radius:14px;padding:12px 14px;font-size:14.5px;font-weight:500;margin-top:6px;width:100%;text-align:left}
+
+.hareket{display:flex;gap:12px;padding:13px 16px;border-top:1px solid var(--cizgi)}
+.hareket:first-child{border-top:0}
+.hareket .tur{width:34px;height:34px;border-radius:10px;background:var(--kart2);display:flex;align-items:center;justify-content:center;flex:none;font-weight:700;font-size:15px}
+.hareket .tur.cikis{color:var(--soluk)}
+.hareket .orta{flex:1;min-width:0}
+.hareket .ust-y{font-size:15.5px;font-weight:500}
+.hareket .alt-y{font-size:13px;color:var(--soluk);margin-top:2px}
+.hareket .mik{font-weight:600;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+
+/* ---- alt menü ---- */
+.alt-menu{position:fixed;left:12px;right:12px;bottom:calc(10px + var(--alt));display:flex;background:rgba(28,28,30,.86);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4);border:1px solid rgba(255,255,255,.08);border-radius:22px;padding:6px;z-index:20}
+.alt-menu button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 6px;border-radius:16px;color:var(--soluk);font-size:11.5px;font-weight:500;position:relative}
+.alt-menu button.aktif{color:var(--yazi);background:rgba(255,255,255,.08)}
+.alt-menu .rozet{position:absolute;top:4px;left:calc(50% + 6px);min-width:17px;height:17px;border-radius:9px;background:var(--kirmizi);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.ekle-btn{position:fixed;right:20px;bottom:calc(92px + var(--alt));width:58px;height:58px;border-radius:50%;background:var(--beyaz);color:#000;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:15}
+.ekle-btn svg{width:26px;height:26px;stroke-width:2.2}
+
+/* ---- alttan açılan kart ---- */
+.perde{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;opacity:0;pointer-events:none;transition:opacity .2s}
+.perde.acik{opacity:1;pointer-events:auto}
+.levha{position:fixed;left:0;right:0;bottom:0;max-height:92%;overflow-y:auto;background:#121214;border-radius:24px 24px 0 0;border-top:1px solid var(--cizgi);padding:10px 20px calc(22px + var(--alt));z-index:41;transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.9,.3,1)}
+.levha.acik{transform:none}
+@media (min-width:700px){.levha{left:50%;width:560px;margin-left:-280px;bottom:auto;top:50%;border-radius:24px;transform:translateY(-40%) scale(.97);opacity:0;pointer-events:none;transition:transform .2s,opacity .2s;max-height:88%;padding-bottom:22px}.levha.acik{transform:translateY(-50%);opacity:1;pointer-events:auto}}
+.tutamac{width:40px;height:5px;border-radius:3px;background:var(--cizgi);margin:0 auto 14px}
+.levha h2{font-size:24px;font-weight:700;letter-spacing:-.4px;margin:0 0 4px}
+.levha .kat{color:var(--soluk);font-size:14.5px}
+.stok-buyuk{display:flex;align-items:baseline;gap:8px;margin:18px 0 18px}
+.stok-buyuk b{font-size:52px;font-weight:700;letter-spacing:-1.5px;font-variant-numeric:tabular-nums;line-height:1}
+.stok-buyuk span{color:var(--soluk);font-size:17px}
+.stok-buyuk.az b{color:var(--kirmizi)}
+.secici{display:flex;background:var(--kart);border-radius:13px;padding:4px;margin-bottom:14px}
+.secici button{flex:1;padding:11px 0;border-radius:10px;font-size:15.5px;font-weight:600;color:var(--soluk)}
+.secici button.aktif{background:var(--beyaz);color:#000}
+.miktar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.miktar input{flex:1;text-align:center;font-size:34px;font-weight:600;background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;padding:12px 8px;outline:none;font-variant-numeric:tabular-nums;min-width:0}
+.miktar button{width:58px;height:66px;border-radius:14px;background:var(--kart);border:1px solid var(--cizgi);font-size:28px;font-weight:500;flex:none}
+.hizli{display:flex;gap:8px;margin-bottom:12px}
+.hizli button{flex:1;padding:10px 0;border-radius:11px;background:var(--kart);border:1px solid var(--cizgi);font-size:15px;color:var(--soluk)}
+.sonuc-yazi{color:var(--soluk);font-size:14.5px;text-align:center;min-height:22px;margin-bottom:12px}
+.sonuc-yazi b{color:var(--yazi)}
+.kucuk-btnler{display:flex;gap:10px;margin-top:12px}
+.kucuk-btnler .btn{padding:13px;font-size:15.5px}
+.son-hareketler{margin-top:22px}
+.form-satir{display:flex;gap:10px}
+.form-satir .alan{flex:1}
+.birimler{display:flex;gap:8px;flex-wrap:wrap}
+.birimler button{padding:9px 14px;border-radius:11px;background:var(--kart);border:1px solid var(--cizgi);font-size:15px;color:var(--soluk)}
+.birimler button.aktif{background:var(--beyaz);color:#000;border-color:var(--beyaz);font-weight:600}
+
+.ayar-grup{background:var(--kart);border-radius:16px;overflow:hidden;margin-bottom:8px}
+.ayar-satir{display:flex;align-items:center;gap:12px;padding:15px 16px;border-top:1px solid var(--cizgi);width:100%;text-align:left;font-size:16.5px}
+.ayar-satir:first-child{border-top:0}
+.ayar-satir .sag{margin-left:auto;color:var(--soluk);font-size:15px}
+.ayar-satir.kirmizi{color:var(--kirmizi)}
+.ayar-not{color:var(--soluk);font-size:13px;margin:6px 6px 18px;line-height:1.45}
+
+/* ---- 3D ---- */
+#sahne3d{position:fixed;inset:0;z-index:1;background:#0b0b0c;touch-action:none}
+#sahne3d canvas{display:block;width:100%;height:100%}
+.uc-bilgi{position:fixed;left:18px;right:18px;top:calc(76px + var(--ust));z-index:3;color:var(--soluk);font-size:13.5px;text-align:center;pointer-events:none}
+.uc-etiket{position:fixed;z-index:3;pointer-events:none;transform:translate(-50%,-100%);background:rgba(20,20,22,.88);border:1px solid var(--cizgi);color:var(--yazi);padding:5px 10px;border-radius:9px;font-size:12.5px;font-weight:600;white-space:nowrap}
+body.uc-acik .icerik{pointer-events:none}
+body.uc-acik .ekle-btn{display:none}
+
+.bildirim{position:fixed;left:50%;top:calc(14px + var(--ust));transform:translate(-50%,-140%);background:var(--beyaz);color:#000;padding:12px 18px;border-radius:14px;font-size:15px;font-weight:600;z-index:60;transition:transform .3s cubic-bezier(.2,.9,.3,1);max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.bildirim.goster{transform:translate(-50%,0)}
+.bildirim.kotu{background:var(--kirmizi);color:#fff}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-ara" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-kapat" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-arti" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-stok" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/></symbol>
+  <symbol id="i-gecmis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-depo" viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/></symbol>
+  <symbol id="i-ayar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-uyari" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></symbol>
+  <symbol id="i-indir" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></symbol>
+</svg>
+
+<!-- açılış -->
+<div id="eYukleniyor" class="ekran-giris"><div class="giris-kart" style="text-align:center"><img class="logo" src="icons/icon-192.png" alt=""><div style="color:var(--soluk)">Açılıyor</div></div></div>
+
+<!-- giriş / ilk kurulum -->
+<div id="eGiris" class="ekran-giris gizli">
+  <div class="giris-kart">
+    <img class="logo" src="icons/icon-192.png" alt="">
+    <h1 id="girisBaslik">Macar Depo</h1>
+    <p id="girisAciklama">Depoya katılmak için adını ve dükkan şifresini gir. Bu telefon bir kere girince hatırlanır.</p>
+    <label class="alan"><span>Adın</span><input class="girdi" id="gAd" autocomplete="name" maxlength="30" placeholder="ör. Ahmet"></label>
+    <label class="alan"><span id="gSifreEtiket">Dükkan şifresi</span><input class="girdi" id="gSifre" type="password" autocomplete="current-password"></label>
+    <label class="alan gizli" id="gSifre2Alan"><span>Şifre tekrar</span><input class="girdi" id="gSifre2" type="password" autocomplete="new-password"></label>
+    <div class="hata" id="gHata"></div>
+    <button class="btn" id="gBtn">Giriş yap</button>
+  </div>
+</div>
+
+<!-- uygulama -->
+<div id="eUyg" class="uyg gizli">
+  <header class="ust">
+    <div class="ust-satir"><h1 id="baslik">Stok</h1><div class="durum"><span class="nokta" id="bagNokta"></span><span id="bagYazi"></span></div></div>
+    <div id="araAlan">
+      <div class="ara"><svg class="ik"><use href="#i-ara"/></svg><input id="ara" type="search" placeholder="İlaç ara" autocomplete="off" enterkeyhint="search"><button class="temizle gizli" id="araTemizle" aria-label="Temizle"><svg class="ik"><use href="#i-kapat"/></svg></button></div>
+      <div class="cipler" id="cipler"></div>
+    </div>
+  </header>
+  <main class="icerik" id="icerik">
+    <section class="sayfa aktif" id="s-stok"></section>
+    <section class="sayfa" id="s-gecmis"></section>
+    <section class="sayfa" id="s-depo"></section>
+    <section class="sayfa" id="s-ayar"></section>
+  </main>
+  <button class="ekle-btn" id="ekleBtn" aria-label="Yeni ilaç"><svg class="ik"><use href="#i-arti"/></svg></button>
+  <nav class="alt-menu">
+    <button class="aktif" data-sayfa="stok"><svg class="ik"><use href="#i-stok"/></svg>Stok<span class="rozet gizli" id="azRozet"></span></button>
+    <button data-sayfa="gecmis"><svg class="ik"><use href="#i-gecmis"/></svg>Geçmiş</button>
+    <button data-sayfa="depo"><svg class="ik"><use href="#i-depo"/></svg>Depo</button>
+    <button data-sayfa="ayar"><svg class="ik"><use href="#i-ayar"/></svg>Ayarlar</button>
+  </nav>
+</div>
+
+<div id="sahne3d" class="gizli"></div>
+<div class="uc-bilgi gizli" id="ucBilgi">Döndürmek için kaydır, yakınlaştırmak için iki parmakla aç. Koliye dokun.</div>
+
+<div class="perde" id="perde"></div>
+<div class="levha" id="levha"></div>
+<div class="bildirim" id="bildirim"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

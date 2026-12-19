@@ -1,0 +1,34 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function girdi() { return request.auth != null; }
+    function uye() { return girdi() && exists(/databases/$(database)/documents/uyeler/$(request.auth.uid)); }
+
+    // Dükkan şifresinin özeti: kimse okuyamaz. İlk kurulumda bir kere yazılır, üyeler değiştirebilir.
+    match /gizli/{belge} {
+      allow read: if false;
+      allow create: if girdi() && belge == "giris" && request.resource.data.ozet is string;
+      allow update: if uye() && request.resource.data.ozet is string;
+    }
+    // Depo kuruldu mu? Herkes (giriş yapmış telefon) bakabilir.
+    match /durum/{belge} {
+      allow read: if girdi();
+      allow create: if girdi() && exists(/databases/$(database)/documents/gizli/giris);
+    }
+    // Telefonlar: doğru şifreyle kendini ekler; üyeler listeyi görür ve çıkarabilir.
+    match /uyeler/{uid} {
+      allow read: if uye();
+      allow create: if girdi() && request.auth.uid == uid
+        && request.resource.data.anahtar == get(/databases/$(database)/documents/gizli/giris).data.ozet;
+      allow update: if uye() && request.auth.uid == uid
+        && request.resource.data.anahtar == resource.data.anahtar;
+      allow delete: if uye();
+    }
+    // Stok verisi: yalnızca depoya katılmış telefonlar
+    match /ilaclar/{id} { allow read, write: if uye(); }
+    match /hareketler/{id} {
+      allow read, create: if uye();
+      allow update, delete: if false;
+    }
+  }
+}
