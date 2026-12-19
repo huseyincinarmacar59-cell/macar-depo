@@ -18,7 +18,7 @@ const RENK = KOYU
   ? { arka: 0x000000, zemin: 0x1c1c1e, izgara1: 0x2c2c2e, izgara2: 0x1c1c1e, raf: 0x48484a, koli: 0xd1d1d6, az: 0xff4245, bos: 0x3a3a3c, etiketZemin: "rgba(44,44,46,.92)", yazi: "#ffffff" }
   : { arka: 0xf2f2f7, zemin: 0xe5e5ea, izgara1: 0xd1d1d6, izgara2: 0xe5e5ea, raf: 0x8e8e93, koli: 0xffffff, az: 0xff383c, bos: 0xc7c7cc, etiketZemin: "rgba(255,255,255,.94)", yazi: "#000000" };
 
-export async function kur(kap, { ilacSec }) {
+export async function kur(kap, { ilacSec, rafSec }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setClearColor(RENK.arka);
@@ -88,14 +88,16 @@ export async function kur(kap, { ilacSec }) {
   }
 
   const depo = new THREE.Group(); sahne.add(depo);
-  const koliler = [];   // tıklama için
+  const koliler = [], raflar = [];   // tıklama için
   let sonImza = "";
 
-  function guncelle(siralar) {
-    const imza = JSON.stringify(siralar);
+  let sonDepo = null;
+  function guncelle(siralar, depoId) {
+    const imza = JSON.stringify(siralar) + depoId;
     if (imza === sonImza) return; sonImza = imza;
+    if (depoId !== sonDepo) { sonDepo = depoId; ilkCerceve = true; }
     depo.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
-    depo.clear(); koliler.length = 0;
+    depo.clear(); koliler.length = 0; raflar.length = 0;
     // Kategoriler yan yana ikişerli dizilir, sıralar arkaya doğru gider; kamera önden ve yukarıdan bakar.
     const SUTUN = siralar.length > 2 ? 2 : Math.max(1, siralar.length), GRUP_ARA = 0.5, SIRA_DERIN = 1.7;
     const gruplar = siralar.map((s) => {
@@ -113,10 +115,11 @@ export async function kur(kap, { ilacSec }) {
           const raf = rafModel.clone(true);
           raf.scale.set(RAF_SX, 1, RAF_SZ);
           raf.position.set(x + r * (RAF_GEN + RAF_ARA) + RAF_GEN / 2, 0, z);
-          depo.add(raf);
+          raf.traverse((o) => { if (o.isMesh) o.userData.raf = g.s.ad; });
+          depo.add(raf); raflar.push(raf);
         }
         const et = etiketYap(g.s.ad + "  " + g.s.ilaclar.length);
-        et.position.set(x + g.gen / 2, 1.24, z); depo.add(et);
+        et.position.set(x + g.gen / 2, 1.24, z); et.userData.raf = g.s.ad; depo.add(et); raflar.push(et);
         g.s.ilaclar.forEach((il, n) => {
           const r = Math.floor(n / RAF_BASI), yer = n % RAF_BASI;
           const kat = RAF_KATLAR.length - 1 - Math.floor(yer / KAT_BASI), sutun = yer % KAT_BASI;   // üst kattan başla, göz hizası
@@ -132,8 +135,8 @@ export async function kur(kap, { ilacSec }) {
         x += g.gen + GRUP_ARA;
       });
     });
-    if (!siralar.length) {
-      const et = etiketYap("Depo boş: Stok sekmesinden ilaç ekle");
+    if (!siralar.length && depoId) {
+      const et = etiketYap("Depo boş: sol üstteki artı ile ilaç gir");
       et.position.set(0, 0.6, 0); depo.add(et);
     }
     cerceve();
@@ -148,7 +151,7 @@ export async function kur(kap, { ilacSec }) {
     if (!ilkCerceve) return; ilkCerceve = false;
     const kamAspect = Math.max(0.45, kamera.aspect || 0.6);
     const yatay = Math.max(boy.x / kamAspect, boy.z * 1.2, 1.6);
-    const r = yatay * 0.95 + 1.4;
+    const r = yatay * 1.12 + 1.6;
     kontrol.target.set(merkez.x, 0.4, merkez.z);
     kamera.position.set(merkez.x + r * 0.18, r * 0.8, merkez.z + r * 0.95);
     kontrol.update();
@@ -165,12 +168,12 @@ export async function kur(kap, { ilacSec }) {
     const r = renderer.domElement.getBoundingClientRect();
     fare.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(fare, kamera);
-    const vur = ray.intersectObjects(koliler, true)[0];
+    const vur = ray.intersectObjects([...koliler, ...raflar], true)[0];
     if (vur && vur.object.userData.koli) {
       const k = vur.object.userData.koli;
       vurgula(k);
       ilacSec(k.userData.id);
-    }
+    } else if (vur && vur.object.userData.raf) rafSec(vur.object.userData.raf);
   });
   let vurguZaman = 0, vurgulu = null;
   function vurgula(k) { vurgulu = k; vurguZaman = performance.now(); }
