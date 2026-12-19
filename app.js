@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.1.0";
+const SURUM = "1.1.1";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -565,7 +565,7 @@ async function uc3dAc() {
   document.body.classList.add("uc-acik");
   $("sahne3d").classList.remove("gizli");
   if (!uc) {
-    if (!ucYukleniyor) ucYukleniyor = import("./depo3d.js").then((m) => m.kur($("sahne3d"), { ilacSec: (id) => ilacSayfasi(id) }));
+    if (!ucYukleniyor) ucYukleniyor = import("./depo3d.js?v=1.1.1").then((m) => m.kur($("sahne3d"), { ilacSec: (id) => ilacSayfasi(id) }));
     uc = await ucYukleniyor;
   }
   if (aktifSayfa !== "depo") return;
