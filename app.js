@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.3.0";
+const SURUM = "1.4.0";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -39,6 +39,23 @@ const sem = (ad, sinif) => `<svg class="sem${sinif ? " " + sinif : ""}" aria-hid
 const OK = `<svg class="sem ok" viewBox="0 0 8 14" aria-hidden="true"><use href="#s-ok"/></svg>`;
 const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
 const titresim = () => { if (navigator.vibrate) navigator.vibrate(10); };
+// Liquid Glass: Chrome (Android/bilgisayar) camda kırılmayı destekler; iPhone Safari desteklemez
+if (window.chrome && !/iPhone|iPad/.test(navigator.userAgent)) document.documentElement.classList.add("kirilma");
+// Bölümlü kontrollerde seçili olanın altında kayan cam damla
+const damlaYer = {};
+function damlalar(kok) {
+  (kok || document).querySelectorAll(".bolumlu").forEach((b, n) => {
+    const sec = b.querySelector("button.secili"); if (!sec || !b.offsetWidth) return;
+    const anahtar = b.dataset.anahtar || b.id || "b" + n;
+    let d = b.querySelector(":scope > .damla");
+    if (!d) { d = document.createElement("div"); d.className = "damla"; b.prepend(d); }
+    const hedef = { x: sec.offsetLeft, w: sec.offsetWidth }, once = damlaYer[anahtar];
+    if (once && !d.style.width) { d.style.transition = "none"; d.style.width = once.w + "px"; d.style.transform = `translateX(${once.x}px)`; void d.offsetWidth; d.style.transition = ""; }
+    d.style.width = hedef.w + "px"; d.style.transform = `translateX(${hedef.x}px)`;
+    damlaYer[anahtar] = hedef;
+  });
+}
+window.addEventListener("resize", () => damlalar());
 async function ozet(sifre) {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("macar-depo|" + sifre));
   return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -224,17 +241,18 @@ function sayfaAc(ad, kat, gecmiseYazma) {
   aktifSayfa = ad; aktifKat = ad === "raf" ? kat : null;
   if (ad !== onceki || ad === "raf") { araMetni = ""; filtre = "tumu"; }
   document.body.classList.toggle("anada", ad === "ana");
+  $("kucukBaslik").classList.toggle("cam", ad === "ana");
   for (const s of ["stok", "gecmis", "ayar"]) $("s-" + s).classList.toggle("gizli", s !== (ad === "gecmis" || ad === "ayar" ? ad : "stok"));
   $("buyukBaslik").textContent = sayfaBasligi(); $("kucukBaslik").textContent = sayfaBasligi();
   if (ad === "ana") {
-    $("navSol").innerHTML = depolar.length ? `<button class="cubuk-btn" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
-    $("navSag").innerHTML = `<button class="cubuk-btn" id="araBtn" aria-label="Ara">${sem("ara")}</button>`;
+    $("navSol").innerHTML = depolar.length ? `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
+    $("navSag").innerHTML = `<button class="cubuk-btn yuvarlak cam cam-bas" id="araBtn" aria-label="Ara">${sem("ara")}</button>`;
     if ($("ekleBtn")) $("ekleBtn").onclick = () => ilacFormu(null);
     $("araBtn").onclick = () => sayfaAc("ara");
   } else {
-    $("navSol").innerHTML = `<button class="cubuk-btn yazi geri" id="geriBtn">${sem("geri")}Depo</button>`;
+    $("navSol").innerHTML = `<button class="cubuk-btn yazi geri cam cam-bas" id="geriBtn">${sem("geri")}Depo</button>`;
     $("geriBtn").onclick = () => history.state && history.state.md ? history.back() : sayfaAc("ana");
-    $("navSag").innerHTML = ad === "raf" ? `<button class="cubuk-btn" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
+    $("navSag").innerHTML = ad === "raf" ? `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
     if (ad === "raf") $("ekleBtn").onclick = () => ilacFormu(null);
   }
   if (!gecmiseYazma && ad !== "ana") history.pushState({ md: ad, kat: kat || null }, "");
@@ -491,6 +509,7 @@ function ilacSayfasiTazele(ilk) {
   g.addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("lKaydet").disabled) hareketKaydet(); });
   guncelle();
   if (odakta) g.focus();
+  damlalar(kap);
   $("turSec").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; islemTur = b.dataset.t; ilacSayfasiTazele(); };
   $("islemDepoSec").onchange = (e) => { islemDepo = e.target.value; ilacSayfasiTazele(); };
   if ($("hedefDepoSec")) $("hedefDepoSec").onchange = (e) => { hedefDepo = e.target.value; guncelle(); };
@@ -615,6 +634,14 @@ function ilacFormu(i) {
 function ayarCiz() {
   const liste = uyeler.slice().sort((a, b) => (a.ad || "").localeCompare(b.ad || "", "tr-TR"));
   $("s-ayar").innerHTML = `
+    <div class="bolum-basi">Görünüm</div>
+    <div class="grup" style="padding:10px 12px">
+      <div class="bolumlu ayar-bolumlu" id="gorSec">${[["oto", "Otomatik"], ["acik", "Açık"], ["koyu", "Koyu"]].map(([k, a]) => `<button class="${window.mdTema().gorunum === k ? "secili" : ""}" data-gor="${k}">${a}</button>`).join("")}</div>
+    </div>
+    <div class="bolum-basi">Vurgu Rengi</div>
+    <div class="grup"><div class="renkler">${[["siyah", "var(--label)", "Siyah"], ["mavi", "#007aff", "Mavi"], ["yesil", "#30d158", "Yeşil"], ["turuncu", "#ff9500", "Turuncu"], ["mor", "#af52de", "Mor"]].map(([k, r, a]) => `<button class="cam-bas${window.mdTema().vurgu === k ? " secili" : ""}" style="background:${r}" data-vurgu-sec="${k}" aria-label="${a}"></button>`).join("")}</div></div>
+    <div class="bolum-sonu">Tema sadece bu telefonda değişir.</div>
+
     <div class="bolum-basi">Bu Telefon</div>
     <div class="grup"><button class="hucre girintili" id="aAd"><span class="ikon-kutu">${sem("kisi")}</span><span class="metin"><span class="ana">Adın</span></span><span class="deger">${esc(ben ? ben.ad : "")}</span>${OK}</button></div>
     <div class="bolum-sonu">Giriş, çıkış ve sayımlar bu adla kaydedilir.</div>
@@ -638,6 +665,9 @@ function ayarCiz() {
     <div class="grup" style="margin-top:28px"><button class="hucre yikici" id="aCikis">Bu Telefonda Depodan Çık</button></div>
     <div class="durum-notu">Macar Depo ${SURUM}<br>${esc(durumNotu())}</div>`;
   $("aAd").onclick = adDegistir;
+  damlalar($("s-ayar"));
+  $("s-ayar").querySelectorAll("[data-gor]").forEach((b) => b.onclick = () => { ls("md_gorunum", b.dataset.gor); window.mdTemaUygula(b.dataset.gor); ayarCiz(); });
+  $("s-ayar").querySelectorAll("[data-vurgu-sec]").forEach((b) => b.onclick = () => { ls("md_vurgu", b.dataset.vurguSec); window.mdTemaUygula(null, b.dataset.vurguSec); ayarCiz(); titresim(); });
   $("aSifre").onclick = sifreDegistir;
   $("aYedek").onclick = yedekIndir;
   $("aDepoEkle").onclick = () => depoFormu(null);
@@ -735,12 +765,13 @@ async function anaAc() {
   $("sahne3d").classList.remove("gizli");
   anaGuncelle();
   if (!uc) {
-    if (!ucYukleniyor) ucYukleniyor = import("./depo3d.js?v=1.3.0").then((m) => m.kur($("sahne3d"), { ilacSec: (id) => ilacSayfasi(id, null, aktifDepo), rafSec: (k) => sayfaAc("raf", k) }));
+    if (!ucYukleniyor) ucYukleniyor = import("./depo3d.js?v=1.4.0").then((m) => m.kur($("sahne3d"), { ilacSec: (id) => ilacSayfasi(id, null, aktifDepo), rafSec: (k) => sayfaAc("raf", k) }));
     try { uc = await ucYukleniyor; } catch (e) { ucYukleniyor = null; $("anaNot").textContent = "3D depo yüklenemedi. İnterneti kontrol edip yeniden aç."; return; }
   }
   if (aktifSayfa !== "ana") return;
   uc.baslat(); anaGuncelle();
 }
+window.mdTemaDegisti = (koyu) => { if (uc && uc.tema) uc.tema(koyu); };
 function anaKapat() {
   $("sahne3d").classList.add("gizli");
   if (uc) uc.durdur();
@@ -756,12 +787,13 @@ function anaGuncelle() {
   } else {
     if (!depoBul(aktifDepo)) aktifDepo = ilkDepo();
     sec.innerHTML = depolar.length <= 4
-      ? `<div class="bolumlu">${depolar.map((d) => `<button class="${d.id === aktifDepo ? "secili" : ""}" data-depo-sec="${esc(d.id)}">${esc(d.ad)}</button>`).join("")}</div>`
+      ? `<div class="bolumlu cam" data-anahtar="depo">${depolar.map((d) => `<button class="${d.id === aktifDepo ? "secili" : ""}" data-depo-sec="${esc(d.id)}">${esc(d.ad)}</button>`).join("")}</div>`
       : `<div class="grup"><label class="hucre"><span class="etiket">Depo</span><select id="depoSecim">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === aktifDepo ? " selected" : ""}>${esc(d.ad)}</option>`).join("")}</select>${OK}</label></div>`;
     sec.querySelectorAll("[data-depo-sec]").forEach((b) => b.onclick = () => depoSec(b.dataset.depoSec));
+    requestAnimationFrame(() => damlalar(sec));
     if ($("depoSecim")) $("depoSecim").onchange = (e) => depoSec(e.target.value);
     $("anaNot").textContent = "Rafa dokun: liste. Koliye dokun: giriş, çıkış, sayım.";
-    if (!$("ekleBtn")) { $("navSol").innerHTML = `<button class="cubuk-btn" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>`; $("ekleBtn").onclick = () => ilacFormu(null); }
+    if (!$("ekleBtn")) { $("navSol").innerHTML = `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>`; $("ekleBtn").onclick = () => ilacFormu(null); }
   }
   if (!uc || !depoBul(aktifDepo)) { if (uc) uc.guncelle([], null); return; }
   const icerik = depodakiler(aktifDepo);

@@ -4,8 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f2f7" id="temaRengi">
+<script>
+/* Tema: sayfa çizilmeden önce uygula (yanıp sönmesin) */
+(function () {
+  var g = "oto", v = "siyah";
+  try { g = localStorage.getItem("md_gorunum") || "oto"; v = localStorage.getItem("md_vurgu") || "siyah"; } catch (e) {}
+  var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  window.mdTemaUygula = function (yeniG, yeniV) {
+    if (yeniG) g = yeniG; if (yeniV) v = yeniV;
+    var koyu = g === "koyu" || (g === "oto" && mq && mq.matches);
+    var h = document.documentElement;
+    h.classList.toggle("koyu", koyu); h.setAttribute("data-vurgu", v);
+    var m = document.getElementById("temaRengi"); if (m) m.content = koyu ? "#000000" : "#f2f2f7";
+    window.mdKoyu = koyu;
+    if (window.mdTemaDegisti) window.mdTemaDegisti(koyu);
+  };
+  window.mdTema = function () { return { gorunum: g, vurgu: v }; };
+  if (mq && mq.addEventListener) mq.addEventListener("change", function () { if (g === "oto") window.mdTemaUygula(); });
+  window.mdTemaUygula();
+})();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -42,16 +61,20 @@
   --bar-line:rgba(0,0,0,.12);
   --ust:env(safe-area-inset-top,0px); --alt:env(safe-area-inset-bottom,0px);
 }
-@media (prefers-color-scheme: dark){
-  :root{
+html.koyu{
+    color-scheme:dark;
     --bg:#000000; --cell:#1c1c1e; --cell2:#2c2c2e; --sheet:#1c1c1e;
     --label:#ffffff; --label2:rgba(235,235,245,.6); --label3:rgba(235,235,245,.3); --placeholder:rgba(235,235,245,.3);
     --separator:rgba(84,84,88,.65); --fill:rgba(120,120,128,.36); --fill3:rgba(118,118,128,.24);
     --gray:#8e8e93; --red:rgb(255,66,69); --tint:#ffffff; --on-tint:#000000;
     --bar:rgba(22,22,24,.78); --bar-line:rgba(255,255,255,.1);
-  }
-  .sayfa-levha .hucre, .sayfa-levha .grup{background:var(--cell2)}
 }
+html.koyu .sayfa-levha .hucre, html.koyu .sayfa-levha .grup{background:var(--cell2)}
+/* Vurgu rengi: iOS sistem renkleri (açık / koyu) */
+html[data-vurgu="mavi"]{--tint:#007aff;--on-tint:#fff} html.koyu[data-vurgu="mavi"]{--tint:#0a84ff}
+html[data-vurgu="yesil"]{--tint:#28a745;--on-tint:#fff} html.koyu[data-vurgu="yesil"]{--tint:#30d158;--on-tint:#000}
+html[data-vurgu="turuncu"]{--tint:#ff9500;--on-tint:#fff} html.koyu[data-vurgu="turuncu"]{--tint:#ff9f0a;--on-tint:#000}
+html[data-vurgu="mor"]{--tint:#af52de;--on-tint:#fff} html.koyu[data-vurgu="mor"]{--tint:#bf5af2;--on-tint:#fff}
 /* Dynamic Type: iPhone'da metin boyutu ayarına uyar (gövde 17 pt) */
 html{font:-apple-system-body;font-family:-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif}
 @supports not (font:-apple-system-body){html{font-size:17px}}
@@ -105,7 +128,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .bolumlu{display:flex;background:var(--fill3);border-radius:9px;padding:2px;margin-bottom:8px;position:relative}
 .bolumlu button{flex:1;height:32px;border-radius:7px;font-size:.765rem;font-weight:500;color:var(--label);display:flex;align-items:center;justify-content:center;gap:4px}
 .bolumlu button.secili{background:var(--cell);font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
-@media (prefers-color-scheme: dark){.bolumlu button.secili{background:#636366}}
+html.koyu .bolumlu button.secili{background:#636366}
 
 /* ---------- gruplu liste ---------- */
 .bolum-basi{font-size:.765rem;line-height:1.38;color:var(--label2);text-transform:uppercase;padding:16px 16px 6px;letter-spacing:.02em}
@@ -190,12 +213,110 @@ body.anada .nav{z-index:6}
 .cubuk-btn.geri .sem{width:13px;height:21px;stroke-width:2.6}
 .depo-ozet{padding:0 4px 12px}
 .icerik{padding-bottom:calc(40px + var(--alt))}
+
+/* =========================================================
+   Liquid Glass: kontroller ve gezinme katmanı cam malzeme
+   - arkası bulanık ve doygun, kenarda ışık çizgisi, üstte yansıma
+   - dokununca cam hafifçe büyür ve parlar
+   - Android/Chrome'da arkadaki görüntü camda kırılır (SVG süzgeci)
+   ========================================================= */
+:root{color-scheme:light;
+  --cam:rgba(255,255,255,.42); --cam-guclu:rgba(255,255,255,.62);
+  --cam-kenar:rgba(255,255,255,.75); --cam-kenar2:rgba(0,0,0,.06);
+  --cam-isik:rgba(255,255,255,.9); --cam-golge:0 10px 34px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.06);
+  --cam-bulanik:blur(16px) saturate(200%) brightness(1.06);
+}
+html.koyu{
+  --cam:rgba(40,40,44,.42); --cam-guclu:rgba(30,30,34,.66);
+  --cam-kenar:rgba(255,255,255,.22); --cam-kenar2:rgba(0,0,0,.4);
+  --cam-isik:rgba(255,255,255,.32); --cam-golge:0 10px 34px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.3);
+  --cam-bulanik:blur(16px) saturate(170%) brightness(.92);
+}
+.cam{position:relative;isolation:isolate;background:var(--cam);
+  -webkit-backdrop-filter:var(--cam-bulanik);backdrop-filter:var(--cam-bulanik);
+  box-shadow:var(--cam-golge),inset 0 1px 0 var(--cam-isik),inset 0 -1px 0 var(--cam-kenar2),inset 0 0 0 .5px var(--cam-kenar);}
+.cam::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:radial-gradient(120% 70% at 18% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 55%),
+             radial-gradient(80% 60% at 100% 100%,rgba(255,255,255,.16),rgba(255,255,255,0) 60%);
+  opacity:.85;mix-blend-mode:soft-light}
+html.koyu .cam::before{opacity:.5}
+.cam::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  padding:1px;background:linear-gradient(150deg,rgba(255,255,255,.95),rgba(255,255,255,.08) 35%,rgba(255,255,255,0) 60%,rgba(255,255,255,.45));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.7}
+html.koyu .cam::after{opacity:.35}
+html.kirilma .cam{-webkit-backdrop-filter:var(--cam-bulanik);backdrop-filter:url(#camKirilma) var(--cam-bulanik)}
+
+/* üst çubuk */
+.nav.dolu{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom-color:transparent}
+.nav::before{content:"";position:absolute;inset:0;opacity:0;transition:opacity .25s;
+  background:linear-gradient(var(--bg),color-mix(in srgb,var(--bg) 70%,transparent) 60%,transparent);pointer-events:none}
+.nav.dolu::before{opacity:1}
+body.anada .nav::before{opacity:0}
+.nav .kucuk-baslik{position:relative}
+.nav .cubuk-btn.yuvarlak{width:44px;height:44px;min-width:44px;border-radius:50%;padding:0;color:var(--label)}
+.nav .cubuk-btn.geri{height:40px;border-radius:999px;padding:0 14px 0 10px;color:var(--label)}
+.nav .sol .cubuk-btn,.nav .sag .cubuk-btn{margin:0 4px}
+.kucuk-baslik.cam{padding:8px 16px;border-radius:999px;opacity:1!important}
+
+/* alt çubuk */
+.alt-cubuk .ic{background:var(--cam);border:0;box-shadow:none;padding:5px}
+.alt-cubuk button{transition:transform .35s cubic-bezier(.3,1.5,.5,1),background .2s}
+.alt-cubuk button:active{transform:scale(1.12);background:var(--fill3)}
+
+/* depo seçici ve bölümlü kontroller: kayan cam damla */
+.bolumlu{position:relative}
+.bolumlu button{position:relative;z-index:1;transition:color .2s}
+.bolumlu button.secili{background:transparent!important;box-shadow:none!important}
+.damla{position:absolute;top:2px;bottom:2px;left:0;border-radius:7px;z-index:0;pointer-events:none;
+  background:var(--cell);box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);
+  transition:transform .42s cubic-bezier(.3,1.35,.45,1),width .42s cubic-bezier(.3,1.35,.45,1)}
+html.koyu .damla{background:#636366}
+.ana-ust .bolumlu{background:var(--cam);border-radius:999px;padding:4px}
+.ana-ust .bolumlu button{height:36px;border-radius:999px;font-size:.8rem}
+.ana-ust .damla{top:4px;bottom:4px;border-radius:999px;background:rgba(255,255,255,.7);
+  box-shadow:0 4px 14px rgba(0,0,0,.12),inset 0 1px 0 #fff,inset 0 0 0 .5px rgba(255,255,255,.9)}
+html.koyu .ana-ust .damla{background:rgba(255,255,255,.2);box-shadow:0 4px 14px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.4)}
+.ana-ust .grup{background:var(--cam);border-radius:14px}
+.ana-ust .grup .hucre{background:transparent}
+
+/* alttan açılan sayfa: kalın cam */
+.sayfa-levha{background:var(--cam-guclu);-webkit-backdrop-filter:blur(30px) saturate(190%);backdrop-filter:blur(30px) saturate(190%);
+  box-shadow:0 -10px 40px rgba(0,0,0,.18),inset 0 1px 0 var(--cam-isik),inset 0 0 0 .5px var(--cam-kenar);border-radius:28px 28px 0 0}
+.sayfa-levha .grup{background:color-mix(in srgb,var(--cell) 82%,transparent)}
+.sayfa-levha .hucre{background:transparent}
+html.koyu .sayfa-levha .hucre{background:transparent}
+html.koyu .sayfa-levha .grup{background:color-mix(in srgb,var(--cell2) 80%,transparent)}
+.karartma{background:rgba(0,0,0,.22)}
+@media (min-width:700px){.sayfa-levha{border-radius:28px}}
+.levha-cubuk .cubuk-btn{border-radius:999px;height:38px;padding:0 14px}
+.levha-cubuk .cubuk-btn.kalin:not(:disabled){background:var(--tint);color:var(--on-tint)}
+
+/* kapsül düğmeler ve cam basma etkisi */
+.dolu-btn{border-radius:999px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px rgba(0,0,0,.18);transition:transform .3s cubic-bezier(.3,1.5,.5,1)}
+.dolu-btn:active{transform:scale(1.04);opacity:1}
+.hizli button{transition:transform .3s cubic-bezier(.3,1.5,.5,1)}
+.hizli button:active{transform:scale(1.1)}
+.cam-bas{transition:transform .35s cubic-bezier(.3,1.5,.5,1),filter .2s}
+.cam-bas:active{transform:scale(1.1);filter:brightness(1.12)}
+.arama{border-radius:999px}
+.grup{border-radius:18px}
+
+/* tema seçimi */
+.renkler{display:flex;gap:14px;padding:12px 16px}
+.renkler button{width:34px;height:34px;border-radius:50%;position:relative;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15)}
+.renkler button.secili::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2.5px solid var(--label)}
+.ayar-bolumlu{margin:0}
 </style>
 </head>
 <body>
 
 <!-- Semboller (SF Symbols kurallarına göre çizildi: listelerde çizgi, sekme çubuğunda dolu) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="camKirilma" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="2" seed="7" result="gurultu"/>
+    <feGaussianBlur in="gurultu" stdDeviation="2" result="yumusak"/>
+    <feDisplacementMap in="SourceGraphic" in2="yumusak" scale="38" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
   <symbol id="s-ara" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></symbol>
   <symbol id="s-temizle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" stroke="var(--cell)" stroke-width="2"/></symbol>
   <symbol id="s-arti" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -247,7 +368,7 @@ body.anada .nav{z-index:6}
   </main>
   <div class="ana-ust" id="depoSecici"></div>
   <div class="ana-not" id="anaNot"></div>
-  <nav class="alt-cubuk" aria-label="Bölümler"><div class="ic">
+  <nav class="alt-cubuk" aria-label="Bölümler"><div class="ic cam">
     <button data-sayfa="azalan"><svg class="sem dolu"><use href="#s-uyari"/></svg>Azalanlar<span class="rozet gizli" id="azRozet"></span></button>
     <button data-sayfa="gecmis"><svg class="sem dolu"><use href="#s-saat-dolu"/></svg>Geçmiş</button>
     <button data-sayfa="ayar"><svg class="sem dolu"><use href="#s-ayar-dolu"/></svg>Ayarlar</button>
@@ -258,6 +379,6 @@ body.anada .nav{z-index:6}
 <div class="karartma" id="karartma"></div>
 <div class="sayfa-levha" id="levha" role="dialog" aria-modal="true"></div>
 
-<script type="module" src="app.js?v=1.3.0"></script>
+<script type="module" src="app.js?v=1.4.0"></script>
 </body>
 </html>

@@ -13,10 +13,11 @@ const KAT_BASI = 5, RAF_BASI = KAT_BASI * RAF_KATLAR.length;
 const SIRA_ARA = 1.5, RAF_ARA = 0.06;
 
 // iOS sistem renkleri: açık / koyu görünüme göre
-const KOYU = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
-const RENK = KOYU
+let KOYU = !!window.mdKoyu;
+const renkler = (k) => k
   ? { arka: 0x000000, zemin: 0x1c1c1e, izgara1: 0x2c2c2e, izgara2: 0x1c1c1e, raf: 0x48484a, koli: 0xd1d1d6, az: 0xff4245, bos: 0x3a3a3c, etiketZemin: "rgba(44,44,46,.92)", yazi: "#ffffff" }
   : { arka: 0xf2f2f7, zemin: 0xe5e5ea, izgara1: 0xd1d1d6, izgara2: 0xe5e5ea, raf: 0x8e8e93, koli: 0xffffff, az: 0xff383c, bos: 0xc7c7cc, etiketZemin: "rgba(255,255,255,.94)", yazi: "#000000" };
+let RENK = renkler(KOYU);
 
 export async function kur(kap, { ilacSec, rafSec }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
@@ -41,7 +42,7 @@ export async function kur(kap, { ilacSec, rafSec }) {
 
   const zemin = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: RENK.zemin, roughness: 0.95 }));
   zemin.rotation.x = -Math.PI / 2; zemin.receiveShadow = true; sahne.add(zemin);
-  const izgara = new THREE.GridHelper(60, 60, RENK.izgara1, RENK.izgara2); izgara.position.y = 0.001; sahne.add(izgara);
+  let izgara = new THREE.GridHelper(60, 60, RENK.izgara1, RENK.izgara2); izgara.position.y = 0.001; sahne.add(izgara);
 
   const kontrol = new OrbitControls(kamera, renderer.domElement);
   kontrol.enableDamping = true; kontrol.dampingFactor = 0.08;
@@ -88,11 +89,26 @@ export async function kur(kap, { ilacSec, rafSec }) {
   }
 
   const depo = new THREE.Group(); sahne.add(depo);
+  const hemi = sahne.children.find((o) => o.isHemisphereLight);
+  // Tema değişince: arka plan, zemin, raf, koli ve etiket renkleri yeniden
+  function tema(koyu) {
+    if (koyu === KOYU) return;
+    KOYU = koyu; RENK = renkler(koyu);
+    renderer.setClearColor(RENK.arka); sahne.fog.color.set(RENK.arka);
+    zemin.material.color.set(RENK.zemin);
+    sahne.remove(izgara); izgara.geometry.dispose(); izgara = new THREE.GridHelper(60, 60, RENK.izgara1, RENK.izgara2); izgara.position.y = 0.001; sahne.add(izgara);
+    if (hemi) { hemi.groundColor.set(koyu ? 0x1a1a1c : 0xb0b0b8); hemi.intensity = koyu ? 1.1 : 1.5; }
+    rafMat.color.set(RENK.raf); koliMat.normal.color.set(RENK.koli); koliMat.az.color.set(RENK.az); koliMat.az.emissive.set(koyu ? 0x3a0a08 : 0x000000); koliMat.bos.color.set(RENK.bos);
+    bantMat.normal.color.set(koyu ? 0xaeaeb2 : 0xc7c7cc);
+    if (sonVeri) { sonImza = ""; const c = ilkCerceve; guncelle(sonVeri[0], sonVeri[1]); ilkCerceve = c; }
+  }
+  let sonVeri = null;
   const koliler = [], raflar = [];   // tıklama için
   let sonImza = "";
 
   let sonDepo = null;
   function guncelle(siralar, depoId) {
+    sonVeri = [siralar, depoId];
     const imza = JSON.stringify(siralar) + depoId;
     if (imza === sonImza) return; sonImza = imza;
     if (depoId !== sonDepo) { sonDepo = depoId; ilkCerceve = true; }
@@ -200,7 +216,7 @@ export async function kur(kap, { ilacSec, rafSec }) {
   }
 
   return {
-    guncelle,
+    guncelle, tema,
     baslat() { if (calisiyor) return; calisiyor = true; boyutla(); dongu(); },
     durdur() { calisiyor = false; }
   };
