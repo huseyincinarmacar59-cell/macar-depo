@@ -1,5 +1,5 @@
 /* Macar Depo service worker: önce internetten en yeni sürüm, internet yoksa kayıtlı kopya */
-const SURUM = "macar-depo-7";
+const SURUM = "macar-depo-8";
 const DOSYALAR = ["./", "index.html", "app.js", "depo3d.js", "vendor/firebase.js", "vendor/three.js", "modeller/raf.glb", "modeller/koli.glb",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-180.png"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(SURUM).then((c) => c.addAll(DOSYALAR))); });

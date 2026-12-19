@@ -8,19 +8,19 @@
 <script>
 /* Tema: sayfa çizilmeden önce uygula (yanıp sönmesin) */
 (function () {
-  var g = "oto", v = "siyah";
-  try { g = localStorage.getItem("md_gorunum") || "oto"; v = localStorage.getItem("md_vurgu") || "siyah"; } catch (e) {}
+  var g = "oto", v = "sade";
+  try { g = localStorage.getItem("md_gorunum") || "oto"; v = localStorage.getItem("md_tema") || "sade"; } catch (e) {}
   var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
   window.mdTemaUygula = function (yeniG, yeniV) {
     if (yeniG) g = yeniG; if (yeniV) v = yeniV;
-    var koyu = g === "koyu" || (g === "oto" && mq && mq.matches);
+    var koyu = v === "gece" || g === "koyu" || (g === "oto" && mq && mq.matches);
     var h = document.documentElement;
-    h.classList.toggle("koyu", koyu); h.setAttribute("data-vurgu", v);
-    var m = document.getElementById("temaRengi"); if (m) m.content = koyu ? "#000000" : "#f2f2f7";
+    h.classList.toggle("koyu", koyu); h.classList.toggle("renkli", v !== "sade"); h.setAttribute("data-tema", v);
+    var m = document.getElementById("temaRengi"); if (m) m.content = getComputedStyle(h).getPropertyValue("--bg").trim() || (koyu ? "#000000" : "#f2f2f7");
     window.mdKoyu = koyu;
     if (window.mdTemaDegisti) window.mdTemaDegisti(koyu);
   };
-  window.mdTema = function () { return { gorunum: g, vurgu: v }; };
+  window.mdTema = function () { return { gorunum: g, tema: v }; };
   if (mq && mq.addEventListener) mq.addEventListener("change", function () { if (g === "oto") window.mdTemaUygula(); });
   window.mdTemaUygula();
 })();
@@ -306,6 +306,59 @@ html.koyu .sayfa-levha .grup{background:color-mix(in srgb,var(--cell2) 80%,trans
 .renkler button{width:34px;height:34px;border-radius:50%;position:relative;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15)}
 .renkler button.secili::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2.5px solid var(--label)}
 .ayar-bolumlu{margin:0}
+
+/* =========================================================
+   Temalar (Gezgin Moda gibi): iki renkli yumuşak geçişli arka plan,
+   camlar bu rengin önünde parlar. Sade = gri iOS görünümü.
+   ========================================================= */
+html{background:var(--bg)}
+body{background:var(--bg)}
+#sahne3d{background:transparent!important}
+:root{--uc-raf:#8e8e93;--uc-koli:#ffffff;--uc-zemin:#ffffff;--uc-zemin-op:.55;--uc-etiket:rgba(255,255,255,.94);--uc-yazi:#000}
+html.koyu{--uc-raf:#5a5a5e;--uc-koli:#d1d1d6;--uc-zemin:#2c2c2e;--uc-zemin-op:.7;--uc-etiket:rgba(44,44,46,.92);--uc-yazi:#fff}
+html[data-tema="mor"]{--bg:#ece6ff;--g1:#cbb8ff;--g2:#ffc6e4;--koyuRenk:#6a4bc4;--tint:#7a5af0}
+html.koyu[data-tema="mor"]{--bg:#6a4bc4;--g1:#9a7bf0;--g2:#e57bbf}
+html[data-tema="pembe"]{--bg:#ffe8f1;--g1:#ffc2dc;--g2:#ffd5b8;--koyuRenk:#c2457f;--tint:#e0357f}
+html.koyu[data-tema="pembe"]{--bg:#c2457f;--g1:#f08bbf;--g2:#ffb07a}
+html[data-tema="okyanus"]{--bg:#e3f2fb;--g1:#b3ddf7;--g2:#b5efe4;--koyuRenk:#1f6fa8;--tint:#0a74d6}
+html.koyu[data-tema="okyanus"]{--bg:#1f6fa8;--g1:#4fb3e8;--g2:#4ad6c0}
+html[data-tema="orman"]{--bg:#e6f4ea;--g1:#c3e8cf;--g2:#ecf0b6;--koyuRenk:#2f7d5a;--tint:#24834f}
+html.koyu[data-tema="orman"]{--bg:#2f7d5a;--g1:#6cc98f;--g2:#c7d66a}
+html[data-tema="gunbatimi"]{--bg:#fff0e4;--g1:#ffd3ad;--g2:#ffc0d8;--koyuRenk:#cf5d3a;--tint:#e0582c}
+html.koyu[data-tema="gunbatimi"]{--bg:#cf5d3a;--g1:#ffb067;--g2:#e2508a}
+html[data-tema="gece"]{--bg:#191633;--g1:#3b2f7a;--g2:#6a2f63;--koyuRenk:#191633}
+html.renkli body{background:radial-gradient(1200px 800px at 15% 10%,var(--g1) 0%,transparent 60%),radial-gradient(900px 700px at 90% 90%,var(--g2) 0%,transparent 60%),var(--bg);background-attachment:fixed;min-height:100%}
+/* açık renkli temalar: koyu yazı, yarı saydam beyaz hücreler, raflar temanın koyu rengi */
+html.renkli{--cell:rgba(255,255,255,.66);--cell2:rgba(255,255,255,.5);--fill3:rgba(255,255,255,.5);--fill:rgba(255,255,255,.6);
+  --separator:rgba(60,60,67,.18);--cam:rgba(255,255,255,.4);--cam-guclu:rgba(255,255,255,.72);--on-tint:#fff;
+  --uc-raf:var(--koyuRenk);--uc-koli:#ffffff;--uc-zemin:#ffffff;--uc-zemin-op:.45;--uc-etiket:rgba(255,255,255,.92);--uc-yazi:#1c1c1e}
+/* koyu renkli temalar (Gezgin Moda'nın kendi renkleri): beyaz yazı, cam hücreler */
+html.koyu.renkli{--cell:rgba(255,255,255,.13);--cell2:rgba(255,255,255,.1);--label:#fff;--label2:rgba(255,255,255,.74);--label3:rgba(255,255,255,.42);
+  --placeholder:rgba(255,255,255,.45);--separator:rgba(255,255,255,.18);--fill3:rgba(255,255,255,.16);--fill:rgba(255,255,255,.24);
+  --cam:rgba(255,255,255,.15);--cam-guclu:color-mix(in srgb,var(--bg) 80%,transparent);--tint:#fff;--on-tint:var(--bg);
+  --uc-raf:#f4f2fb;--uc-koli:#ffd166;--uc-zemin:#ffffff;--uc-zemin-op:.14;--uc-etiket:rgba(20,14,40,.55);--uc-yazi:#fff}
+html.renkli .damla{background:rgba(255,255,255,.88)}
+html.koyu.renkli .damla{background:rgba(255,255,255,.3)}
+html.koyu.renkli .sayfa-levha .grup{background:rgba(255,255,255,.1)}
+html.renkli .nav::before{background:linear-gradient(color-mix(in srgb,var(--bg) 85%,transparent),transparent)}
+html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
+
+/* depo seçici: tek satır, yana kayar */
+.ana-ust .bolumlu{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}
+.ana-ust .bolumlu::-webkit-scrollbar{display:none}
+.ana-ust .bolumlu button{flex:1 0 auto;padding:0 16px;white-space:nowrap}
+/* başlık: seçili depo ve ilaç sayısı */
+.kucuk-baslik.cam{display:flex;flex-direction:column;align-items:center;line-height:1.1;padding:6px 18px;max-width:calc(100vw - 140px)}
+.kucuk-baslik .ust-ad{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.kucuk-baslik .ust-alt{font-size:.65rem;font-weight:500;color:var(--label2)}
+.ana-not{transition:opacity .6s}
+.ana-not.sondu{opacity:0}
+/* tema kartları */
+.temalar{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:14px}
+.temalar button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:.7rem;color:var(--label2)}
+.temalar i{display:block;width:52px;height:52px;border-radius:16px;position:relative;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.1)}
+.temalar button.secili i::after{content:"";position:absolute;inset:-5px;border-radius:20px;border:2.5px solid var(--label)}
+.temalar button.secili{color:var(--label);font-weight:600}
 </style>
 </head>
 <body>
@@ -379,6 +432,6 @@ html.koyu .sayfa-levha .grup{background:color-mix(in srgb,var(--cell2) 80%,trans
 <div class="karartma" id="karartma"></div>
 <div class="sayfa-levha" id="levha" role="dialog" aria-modal="true"></div>
 
-<script type="module" src="app.js?v=1.4.0"></script>
+<script type="module" src="app.js?v=1.5.0"></script>
 </body>
 </html>

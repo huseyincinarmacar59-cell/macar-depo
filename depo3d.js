@@ -12,24 +12,29 @@ const KOLI_YUK = 0.19, KOLI_OLCEK = KOLI_YUK / 0.281, KOLI_GEN = 0.2125 * KOLI_O
 const KAT_BASI = 5, RAF_BASI = KAT_BASI * RAF_KATLAR.length;
 const SIRA_ARA = 1.5, RAF_ARA = 0.06;
 
-// iOS sistem renkleri: açık / koyu görünüme göre
+// Renkler temadan gelir (index.html'deki --uc-* değişkenleri); arka plan sayfanın kendi geçişli rengi
 let KOYU = !!window.mdKoyu;
-const renkler = (k) => k
-  ? { arka: 0x000000, zemin: 0x1c1c1e, izgara1: 0x2c2c2e, izgara2: 0x1c1c1e, raf: 0x48484a, koli: 0xd1d1d6, az: 0xff4245, bos: 0x3a3a3c, etiketZemin: "rgba(44,44,46,.92)", yazi: "#ffffff" }
-  : { arka: 0xf2f2f7, zemin: 0xe5e5ea, izgara1: 0xd1d1d6, izgara2: 0xe5e5ea, raf: 0x8e8e93, koli: 0xffffff, az: 0xff383c, bos: 0xc7c7cc, etiketZemin: "rgba(255,255,255,.94)", yazi: "#000000" };
+function renkler(k) {
+  const s = getComputedStyle(document.documentElement), v = (a, y) => (s.getPropertyValue(a) || "").trim() || y;
+  return {
+    zemin: v("--uc-zemin", k ? "#2c2c2e" : "#ffffff"), zeminOp: parseFloat(v("--uc-zemin-op", ".5")),
+    raf: v("--uc-raf", k ? "#48484a" : "#8e8e93"), koli: v("--uc-koli", k ? "#d1d1d6" : "#ffffff"),
+    az: k ? 0xff4245 : 0xff383c, bos: k ? 0x3a3a3c : 0xc7c7cc,
+    etiketZemin: v("--uc-etiket", k ? "rgba(44,44,46,.92)" : "rgba(255,255,255,.94)"), yazi: v("--uc-yazi", k ? "#ffffff" : "#000000")
+  };
+}
 let RENK = renkler(KOYU);
 
 export async function kur(kap, { ilacSec, rafSec }) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.setClearColor(RENK.arka);
+  renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   kap.appendChild(renderer.domElement);
 
   const sahne = new THREE.Scene();
-  sahne.fog = new THREE.Fog(RENK.arka, 9, 22);
   const kamera = new THREE.PerspectiveCamera(42, 1, 0.05, 60);
   kamera.position.set(3.2, 3.2, 4.4);
 
@@ -40,9 +45,18 @@ export async function kur(kap, { ilacSec, rafSec }) {
   Object.assign(gunes.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 25 });
   sahne.add(gunes);
 
-  const zemin = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: RENK.zemin, roughness: 0.95 }));
-  zemin.rotation.x = -Math.PI / 2; zemin.receiveShadow = true; sahne.add(zemin);
-  let izgara = new THREE.GridHelper(60, 60, RENK.izgara1, RENK.izgara2); izgara.position.y = 0.001; sahne.add(izgara);
+  // zemin: rafların altında yuvarlak köşeli yumuşak bir taban, gölgeler üstüne düşer
+  function tabanGeo(w, d) {
+    const r = Math.min(0.6, w / 4, d / 4), sh = new THREE.Shape(), x = -w / 2, y = -d / 2;
+    sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + d - r);
+    sh.quadraticCurveTo(x + w, y + d, x + w - r, y + d); sh.lineTo(x + r, y + d); sh.quadraticCurveTo(x, y + d, x, y + d - r);
+    sh.lineTo(x, y + r); sh.quadraticCurveTo(x, y, x + r, y);
+    return new THREE.ShapeGeometry(sh, 6);
+  }
+  const zemin = new THREE.Mesh(tabanGeo(4, 3), new THREE.MeshBasicMaterial({ color: RENK.zemin, transparent: true, opacity: RENK.zeminOp }));
+  zemin.rotation.x = -Math.PI / 2; zemin.receiveShadow = false; sahne.add(zemin);
+  const golge = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ opacity: 0.16 }));
+  golge.rotation.x = -Math.PI / 2; golge.position.y = 0.004; golge.receiveShadow = true; sahne.add(golge);
 
   const kontrol = new OrbitControls(kamera, renderer.domElement);
   kontrol.enableDamping = true; kontrol.dampingFactor = 0.08;
@@ -90,13 +104,10 @@ export async function kur(kap, { ilacSec, rafSec }) {
 
   const depo = new THREE.Group(); sahne.add(depo);
   const hemi = sahne.children.find((o) => o.isHemisphereLight);
-  // Tema değişince: arka plan, zemin, raf, koli ve etiket renkleri yeniden
+  // Tema değişince: zemin, raf, koli ve etiket renkleri yeniden
   function tema(koyu) {
-    if (koyu === KOYU) return;
     KOYU = koyu; RENK = renkler(koyu);
-    renderer.setClearColor(RENK.arka); sahne.fog.color.set(RENK.arka);
-    zemin.material.color.set(RENK.zemin);
-    sahne.remove(izgara); izgara.geometry.dispose(); izgara = new THREE.GridHelper(60, 60, RENK.izgara1, RENK.izgara2); izgara.position.y = 0.001; sahne.add(izgara);
+    zemin.material.color.set(RENK.zemin); zemin.material.opacity = RENK.zeminOp;
     if (hemi) { hemi.groundColor.set(koyu ? 0x1a1a1c : 0xb0b0b8); hemi.intensity = koyu ? 1.1 : 1.5; }
     rafMat.color.set(RENK.raf); koliMat.normal.color.set(RENK.koli); koliMat.az.color.set(RENK.az); koliMat.az.emissive.set(koyu ? 0x3a0a08 : 0x000000); koliMat.bos.color.set(RENK.bos);
     bantMat.normal.color.set(koyu ? 0xaeaeb2 : 0xc7c7cc);
@@ -106,12 +117,12 @@ export async function kur(kap, { ilacSec, rafSec }) {
   const koliler = [], raflar = [];   // tıklama için
   let sonImza = "";
 
-  let sonDepo = null;
+  let sonDepo = null, sonSiraSay = -1;
   function guncelle(siralar, depoId) {
     sonVeri = [siralar, depoId];
     const imza = JSON.stringify(siralar) + depoId;
     if (imza === sonImza) return; sonImza = imza;
-    if (depoId !== sonDepo) { sonDepo = depoId; ilkCerceve = true; }
+    if (depoId !== sonDepo || siralar.length !== sonSiraSay) { sonDepo = depoId; sonSiraSay = siralar.length; ilkCerceve = true; }
     depo.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
     depo.clear(); koliler.length = 0; raflar.length = 0;
     // Kategoriler yan yana ikişerli dizilir, sıralar arkaya doğru gider; kamera önden ve yukarıdan bakar.
@@ -164,12 +175,22 @@ export async function kur(kap, { ilacSec, rafSec }) {
     if (kutu.isEmpty()) return;
     const merkez = kutu.getCenter(new THREE.Vector3()), boy = kutu.getSize(new THREE.Vector3());
     gunes.position.set(merkez.x + 4, 7, merkez.z + 5); gunes.target.position.copy(merkez); gunes.target.updateMatrixWorld();
+    Object.assign(gunes.shadow.camera, { left: -boy.x, right: boy.x, top: boy.z + 3, bottom: -boy.z - 3 }); gunes.shadow.camera.updateProjectionMatrix();
+    zemin.geometry.dispose(); zemin.geometry = tabanGeo(boy.x + 0.9, boy.z + 0.9); zemin.position.set(merkez.x, 0.001, merkez.z);
     if (!ilkCerceve) return; ilkCerceve = false;
-    const kamAspect = Math.max(0.45, kamera.aspect || 0.6);
-    const yatay = Math.max(boy.x / kamAspect, boy.z * 1.2, 1.6);
-    const r = yatay * 1.12 + 1.6;
-    kontrol.target.set(merkez.x, 0.4, merkez.z);
-    kamera.position.set(merkez.x + r * 0.18, r * 0.8, merkez.z + r * 0.95);
+    // raflar ekranın üst çubukları ile alt çubuk arasına tam sığsın: uzaklığı ikiye bölerek bul
+    const koseler = [];
+    for (const x of [kutu.min.x - 0.2, kutu.max.x + 0.2]) for (const y of [0, kutu.max.y + 0.1]) for (const z of [kutu.min.z - 0.2, kutu.max.z + 0.2]) koseler.push(new THREE.Vector3(x, y, z));
+    kontrol.target.set(merkez.x, 0.45, merkez.z);
+    const yon = new THREE.Vector3(0.16, 0.72, 1).normalize();
+    const sigar = (r) => {
+      kamera.position.copy(kontrol.target).addScaledVector(yon, r); kamera.lookAt(kontrol.target); kamera.updateMatrixWorld();
+      return koseler.every((k) => { const p = k.clone().project(kamera); return Math.abs(p.x) < 0.9 && p.y < 0.5 && p.y > -0.62; });
+    };
+    let a = 0.5, b = 40;
+    for (let i = 0; i < 28; i++) { const m = (a + b) / 2; if (sigar(m)) b = m; else a = m; }
+    kamera.position.copy(kontrol.target).addScaledVector(yon, b);
+    kontrol.maxDistance = Math.max(16, b * 2);
     kontrol.update();
   }
 
