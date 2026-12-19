@@ -12,23 +12,27 @@ const KOLI_YUK = 0.19, KOLI_OLCEK = KOLI_YUK / 0.281, KOLI_GEN = 0.2125 * KOLI_O
 const KAT_BASI = 5, RAF_BASI = KAT_BASI * RAF_KATLAR.length;
 const SIRA_ARA = 1.5, RAF_ARA = 0.06;
 
-const RENK = { raf: 0x3a3a3e, koli: 0xd8d8dc, az: 0xff453a, bos: 0x2c2c30, zemin: 0x121214, yazi: "#f5f5f7" };
+// iOS sistem renkleri: açık / koyu görünüme göre
+const KOYU = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+const RENK = KOYU
+  ? { arka: 0x000000, zemin: 0x1c1c1e, izgara1: 0x2c2c2e, izgara2: 0x1c1c1e, raf: 0x48484a, koli: 0xd1d1d6, az: 0xff4245, bos: 0x3a3a3c, etiketZemin: "rgba(44,44,46,.92)", yazi: "#ffffff" }
+  : { arka: 0xf2f2f7, zemin: 0xe5e5ea, izgara1: 0xd1d1d6, izgara2: 0xe5e5ea, raf: 0x8e8e93, koli: 0xffffff, az: 0xff383c, bos: 0xc7c7cc, etiketZemin: "rgba(255,255,255,.94)", yazi: "#000000" };
 
 export async function kur(kap, { ilacSec }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.setClearColor(0x0b0b0c);
+  renderer.setClearColor(RENK.arka);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   kap.appendChild(renderer.domElement);
 
   const sahne = new THREE.Scene();
-  sahne.fog = new THREE.Fog(0x0b0b0c, 9, 22);
+  sahne.fog = new THREE.Fog(RENK.arka, 9, 22);
   const kamera = new THREE.PerspectiveCamera(42, 1, 0.05, 60);
   kamera.position.set(3.2, 3.2, 4.4);
 
-  sahne.add(new THREE.HemisphereLight(0xffffff, 0x1a1a1c, 1.1));
+  sahne.add(new THREE.HemisphereLight(0xffffff, KOYU ? 0x1a1a1c : 0xb0b0b8, KOYU ? 1.1 : 1.5));
   const gunes = new THREE.DirectionalLight(0xffffff, 1.6);
   gunes.position.set(4, 7, 5); gunes.castShadow = true;
   gunes.shadow.mapSize.set(1024, 1024);
@@ -37,7 +41,7 @@ export async function kur(kap, { ilacSec }) {
 
   const zemin = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: RENK.zemin, roughness: 0.95 }));
   zemin.rotation.x = -Math.PI / 2; zemin.receiveShadow = true; sahne.add(zemin);
-  const izgara = new THREE.GridHelper(60, 60, 0x222226, 0x1a1a1d); izgara.position.y = 0.001; sahne.add(izgara);
+  const izgara = new THREE.GridHelper(60, 60, RENK.izgara1, RENK.izgara2); izgara.position.y = 0.001; sahne.add(izgara);
 
   const kontrol = new OrbitControls(kamera, renderer.domElement);
   kontrol.enableDamping = true; kontrol.dampingFactor = 0.08;
@@ -57,10 +61,10 @@ export async function kur(kap, { ilacSec }) {
 
   const koliMat = {
     normal: new THREE.MeshStandardMaterial({ color: RENK.koli, roughness: 0.75 }),
-    az: new THREE.MeshStandardMaterial({ color: RENK.az, roughness: 0.6, emissive: 0x3a0a08 }),
+    az: new THREE.MeshStandardMaterial({ color: RENK.az, roughness: 0.6, emissive: KOYU ? 0x3a0a08 : 0x000000 }),
     bos: new THREE.MeshStandardMaterial({ color: RENK.bos, roughness: 0.9, transparent: true, opacity: 0.55 })
   };
-  const bantMat = { normal: new THREE.MeshStandardMaterial({ color: 0xa9a9ae }), az: new THREE.MeshStandardMaterial({ color: 0xb3261e }), bos: new THREE.MeshStandardMaterial({ color: 0x232326, transparent: true, opacity: 0.55 }) };
+  const bantMat = { normal: new THREE.MeshStandardMaterial({ color: KOYU ? 0xaeaeb2 : 0xc7c7cc }), az: new THREE.MeshStandardMaterial({ color: 0xb3261e }), bos: new THREE.MeshStandardMaterial({ color: RENK.bos, transparent: true, opacity: 0.55 }) };
   function koliYap(tur) {
     const k = koliModel.clone(true);
     let n = 0;
@@ -71,10 +75,10 @@ export async function kur(kap, { ilacSec }) {
 
   function etiketYap(yazi) {
     const c = document.createElement("canvas"), x = c.getContext("2d");
-    const f = 64; x.font = `600 ${f}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const f = 64; x.font = `600 ${f}px -apple-system, system-ui, "Segoe UI", Roboto, sans-serif`;
     const w = Math.ceil(x.measureText(yazi).width) + 60; c.width = w; c.height = f + 40;
-    x.font = `600 ${f}px -apple-system, "Segoe UI", Roboto, sans-serif`;
-    x.fillStyle = "rgba(22,22,24,.92)"; const r = 22;
+    x.font = `600 ${f}px -apple-system, system-ui, "Segoe UI", Roboto, sans-serif`;
+    x.fillStyle = RENK.etiketZemin; const r = 22;
     x.beginPath(); x.roundRect ? x.roundRect(0, 0, w, c.height, r) : x.rect(0, 0, w, c.height); x.fill();
     x.fillStyle = RENK.yazi; x.textBaseline = "middle"; x.fillText(yazi, 30, c.height / 2 + 2);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
