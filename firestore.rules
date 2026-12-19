@@ -26,6 +26,7 @@ service cloud.firestore {
     }
     // Stok verisi: yalnızca depoya katılmış telefonlar
     match /ilaclar/{id} { allow read, write: if uye(); }
+    match /depolar/{id} { allow read, write: if uye(); }
     match /hareketler/{id} {
       allow read, create: if uye();
       allow update, delete: if false;

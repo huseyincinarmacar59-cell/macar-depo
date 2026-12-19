@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.1.1";
+const SURUM = "1.2.0";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -20,7 +20,7 @@ const firebaseConfig = {
 };
 const VARSAYILAN_KATEGORI = ["Ot İlaçları", "Mantar İlaçları", "Böcek İlaçları", "Yaprak Gübreleri", "Tohum İlaçları", "Diğer"];
 const BIRIMLER = ["Adet", "Kutu", "Koli", "Litre", "Kg", "Paket"];
-const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım" };
+const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar" };
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -55,11 +55,28 @@ function ekranGoster(ad) { for (const e of ["eYukleniyor", "eGiris", "eUyg"]) $(
 
 /* ---------------- durum ---------------- */
 let ben = null;
-let ilaclar = [], hareketler = [], uyeler = [];
+let ilaclar = [], hareketler = [], uyeler = [], depolar = [];
 let aktifSayfa = "stok", filtre = "tumu", araMetni = "";
 let dinleyiciler = [];
 let bekleyenYazma = false, onbellektenMi = true;
-const azMi = (i) => Number(i.altSinir) > 0 && Number(i.stok || 0) <= Number(i.altSinir);
+/* Fiziksel depolar: her ilacın her depodaki sayısı i.stoklar[depoId] içinde, i.stok hepsinin toplamı.
+   Depolar eklenmeden önce girilmiş stok (stoklar alanı yok) ilk depoya aittir. */
+let secDepo = ls("md_depo") || "toplam";
+const depoBul = (id) => depolar.find((d) => d.id === id);
+const ilkDepo = () => depolar[0] ? depolar[0].id : null;
+const depoAd = (id) => { const d = depoBul(id); return d ? d.ad : "Silinmiş depo"; };
+function depoStok(i, d) {
+  if (i.stoklar && typeof i.stoklar === "object") return Number(i.stoklar[d] || 0);
+  return d === ilkDepo() ? Number(i.stok || 0) : 0;
+}
+const depodaVar = (i, d) => (i.stoklar && typeof i.stoklar === "object") ? (d in i.stoklar) : d === ilkDepo();
+function gorunenStok(i) { return secDepo === "toplam" || !depoBul(secDepo) ? Number(i.stok || 0) : depoStok(i, secDepo); }
+function stoklarTam(i) {
+  if (i.stoklar && typeof i.stoklar === "object") return { ...i.stoklar };
+  const s = {}; if (ilkDepo()) s[ilkDepo()] = Number(i.stok || 0); return s;
+}
+const toplamMi = () => secDepo === "toplam" || !depoBul(secDepo);
+const azMi = (i) => Number(i.altSinir) > 0 && (toplamMi() || depodaVar(i, secDepo)) && gorunenStok(i) <= Number(i.altSinir);
 const ilacBul = (id) => ilaclar.find((x) => x.id === id);
 function kategoriler() {
   const s = new Set(VARSAYILAN_KATEGORI);
@@ -149,7 +166,7 @@ let acik = false;
 function cikisYap(not) {
   dinleyiciler.forEach((d) => { try { d(); } catch (e) {} }); dinleyiciler = [];
   if (ben) ls("md_uye_" + ben.uid, null);
-  ben = null; ilaclar = []; hareketler = []; uyeler = []; acik = false;
+  ben = null; ilaclar = []; hareketler = []; uyeler = []; depolar = []; acik = false;
   uc3dKapat(); levhaKapat(true);
   kuruluVar = true;
   girisEkrani(not);
@@ -171,6 +188,13 @@ function uygulamayiAc() {
     if (aktifSayfa === "gecmis") gecmisCiz();
     if (levhaIlac) ilacSayfasiTazele();
   }, hataYakala));
+  dinleyiciler.push(onSnapshot(collection(db, "depolar"), (s) => {
+    depolar = s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }))
+      .sort((a, b) => (a.sira || 0) - (b.sira || 0) || String(a.ad).localeCompare(String(b.ad), "tr-TR"));
+    if (secDepo !== "toplam" && !depoBul(secDepo) && depolar.length) secDepo = depolar.length > 1 ? "toplam" : depolar[0].id;
+    ciz();
+    if (levhaIlac) ilacSayfasiTazele();
+  }, () => {}));
   dinleyiciler.push(onSnapshot(collection(db, "uyeler"), (s) => {
     uyeler = s.docs.map((d) => ({ uid: d.id, ...d.data() }));
     if (aktifSayfa === "ayar") ayarCiz();
@@ -199,13 +223,25 @@ function sayfaAc(ad) {
   document.querySelectorAll(".sekmeler button").forEach((b) => { b.classList.toggle("secili", b.dataset.sayfa === ad); b.setAttribute("aria-selected", b.dataset.sayfa === ad); });
   for (const s of ["stok", "gecmis", "depo", "ayar"]) $("s-" + s).classList.toggle("gizli", s !== ad);
   $("buyukBaslik").textContent = BASLIK[ad]; $("kucukBaslik").textContent = BASLIK[ad];
-  $("navSag").innerHTML = ad === "stok" ? `<button class="cubuk-btn" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
-  if (ad === "stok") $("ekleBtn").onclick = () => ilacFormu(null);
+  navSagCiz();
   araMetni = "";
   if (ad === "depo") uc3dAc(); else uc3dKapat();
   window.scrollTo(0, 0); navGuncelle();
   ciz();
 }
+function navSagCiz() {
+  const ad = aktifSayfa;
+  if (ad === "stok") { $("navSag").innerHTML = `<button class="cubuk-btn" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>`; $("ekleBtn").onclick = () => ilacFormu(null); }
+  else if (ad === "depo" && depolar.length) {
+    $("navSag").innerHTML = `<select class="nav-secim" id="ucDepoSec" aria-label="Depo seç">${depoSecenekleri(true)}</select>`;
+    $("ucDepoSec").onchange = (e) => depoSec(e.target.value);
+  } else $("navSag").innerHTML = "";
+}
+function depoSecenekleri(toplamDa) {
+  return (toplamDa ? `<option value="toplam"${toplamMi() ? " selected" : ""}>Toplam</option>` : "") +
+    depolar.map((d) => `<option value="${esc(d.id)}"${secDepo === d.id ? " selected" : ""}>${esc(d.ad)}</option>`).join("");
+}
+function depoSec(id) { secDepo = id; ls("md_depo", id); ciz(); }
 function navGuncelle() { $("nav").classList.toggle("dolu", window.scrollY > 38 || aktifSayfa === "depo"); }
 window.addEventListener("scroll", navGuncelle, { passive: true });
 
@@ -215,7 +251,7 @@ function ciz() {
   if (aktifSayfa === "stok") stokCiz();
   else if (aktifSayfa === "gecmis") gecmisCiz();
   else if (aktifSayfa === "ayar") ayarCiz();
-  else if (aktifSayfa === "depo") uc3dGuncelle();
+  else if (aktifSayfa === "depo") { navSagCiz(); uc3dGuncelle(); }
 }
 
 /* ---------------- arama alanı (listenin üstünde) ---------------- */
@@ -234,20 +270,33 @@ function odakKoru(fn) {
   if (odak) { const g = $("ara"); g.focus(); const n = g.value.length; try { g.setSelectionRange(n, n); } catch (e) {} }
 }
 
+/* ---------------- depo seçici ---------------- */
+function depoSeciciHTML() {
+  if (!depolar.length) return `<div class="grup" style="margin-bottom:12px"><button class="hucre" id="ilkDepoBtn"><span class="metin"><span class="ana">Depolarını ekle</span><span class="alt">Her depoda kaç tane olduğunu ayrı görmek için</span></span>${OK}</button></div>`;
+  const secenek = [...depolar.map((d) => ({ id: d.id, ad: d.ad })), { id: "toplam", ad: "Toplam" }];
+  if (secenek.length <= 4) return `<div class="bolumlu depo-sec" role="tablist">${secenek.map((s) => `<button role="tab" data-depo="${esc(s.id)}" class="${(s.id === "toplam" ? toplamMi() : secDepo === s.id) ? "secili" : ""}">${esc(s.ad)}</button>`).join("")}</div>`;
+  return `<div class="grup" style="margin-bottom:12px"><label class="hucre"><span class="etiket">Depo</span><select id="depoSecim">${depoSecenekleri(true)}</select>${OK}</label></div>`;
+}
+function depoSeciciBagla(el) {
+  el.querySelectorAll("[data-depo]").forEach((b) => b.onclick = () => depoSec(b.dataset.depo));
+  const s = $("depoSecim"); if (s) s.onchange = () => depoSec(s.value);
+  const ilk = $("ilkDepoBtn"); if (ilk) ilk.onclick = () => depoFormu(null);
+}
+
 /* ---------------- stok ---------------- */
 const eslesir = (i, q) => !q || sade(i.ad).includes(sade(q)) || sade(i.kategori).includes(sade(q));
 function ilacHucre(i) {
   const az = azMi(i);
   return `<button class="hucre${az ? " az" : ""}" data-ilac="${esc(i.id)}">
     <span class="metin"><span class="ana">${esc(i.ad)}</span>${az ? `<span class="alt">Uyarı sınırı ${sayiYaz(i.altSinir)}</span>` : ""}</span>
-    <span class="deger">${az ? sem("uyari", "uyari-sem") : ""}${sayiYaz(i.stok)} ${esc(i.birim || "")}</span>${OK}</button>`;
+    <span class="deger">${az ? sem("uyari", "uyari-sem") : ""}${sayiYaz(gorunenStok(i))} ${esc(i.birim || "")}</span>${OK}</button>`;
 }
 function stokCiz() {
   odakKoru(() => {
     const el = $("s-stok");
     const az = ilaclar.filter(azMi);
     if (filtre === "az" && !az.length) filtre = "tumu";
-    let h = aramaHTML("İlaç ara");
+    let h = depoSeciciHTML() + aramaHTML("İlaç ara");
     h += `<div class="bolumlu" role="tablist">
         <button role="tab" class="${filtre === "tumu" ? "secili" : ""}" data-f="tumu">Tümü</button>
         <button role="tab" class="${filtre === "az" ? "secili" : ""}" data-f="az">Azalan${az.length ? " (" + az.length + ")" : ""}</button></div>`;
@@ -265,7 +314,8 @@ function stokCiz() {
     h += `<div class="durum-notu">${esc(durumNotu())}</div>`;
     el.innerHTML = h;
     aramaBagla(stokCiz);
-    el.querySelectorAll(".bolumlu button").forEach((b) => b.onclick = () => { filtre = b.dataset.f; stokCiz(); });
+    el.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtre = b.dataset.f; stokCiz(); });
+    depoSeciciBagla(el);
   });
 }
 $("icerik").addEventListener("click", (e) => { const s = e.target.closest("[data-ilac]"); if (s) ilacSayfasi(s.dataset.ilac); });
@@ -273,8 +323,9 @@ $("icerik").addEventListener("click", (e) => { const s = e.target.closest("[data
 /* ---------------- geçmiş ---------------- */
 function hareketHucre(h, ilacIcinde) {
   const t = tarihOf(h.zaman);
-  const deger = h.tur === "sayim" ? sayiYaz(h.sonraki) : `${h.tur === "giris" ? "+" : "−"}${sayiYaz(h.miktar)}`;
-  const fark = h.tur === "sayim" ? ` · fark ${h.sonraki - h.onceki > 0 ? "+" : ""}${sayiYaz(h.sonraki - h.onceki)}` : "";
+  const deger = h.tur === "sayim" ? sayiYaz(h.sonraki) : h.tur === "aktar" ? sayiYaz(h.miktar) : `${h.tur === "giris" ? "+" : "−"}${sayiYaz(h.miktar)}`;
+  const fark = (h.tur === "sayim" ? ` · fark ${h.sonraki - h.onceki > 0 ? "+" : ""}${sayiYaz(h.sonraki - h.onceki)}` : "")
+    + (h.tur === "aktar" ? ` · ${esc(h.depoAd || "")} → ${esc(h.hedefAd || "")}` : h.depoAd ? ` · ${esc(h.depoAd)}` : "");
   const ana = ilacIcinde ? TUR_AD[h.tur] : esc(h.ilacAd);
   const alt = ilacIcinde ? `${esc(h.kim)} · ${gunBasligi(t)} ${saatYaz(t)}${fark}` : `${TUR_AD[h.tur] || ""} · ${esc(h.kim)} · ${saatYaz(t)}${fark}`;
   const etiket = ilacIcinde ? "div" : "button";
@@ -345,10 +396,10 @@ $("karartma").addEventListener("click", () => levhaKapat());
 })();
 
 /* ---------------- ilaç sayfası: giriş / çıkış / sayım ---------------- */
-let islemTur = "cikis";
+let islemTur = "cikis", islemDepo = null, hedefDepo = null;
 function ilacSayfasi(id, tur) {
   const i = ilacBul(id); if (!i) return;
-  levhaIlac = id; islemTur = tur || "cikis";
+  levhaIlac = id; islemTur = tur || "cikis"; islemDepo = toplamMi() ? ilkDepo() : secDepo; hedefDepo = null;
   levhaAc({
     sol: `<button class="cubuk-btn yazi" id="lVazgec">Vazgeç</button>`,
     orta: i.ad,
@@ -365,12 +416,36 @@ function ilacSayfasiTazele(ilk) {
   const eski = !ilk && $("mGir") ? $("mGir").value : "";
   const odakta = !ilk && document.activeElement && document.activeElement.id === "mGir";
   const son = hareketler.filter((h) => h.ilacId === i.id).slice(0, 8);
-  const az = azMi(i);
+  if (!depolar.length) {
+    kap.innerHTML = `<div class="ozet"><div class="sayi">${sayiYaz(i.stok)} ${esc(i.birim || "")}</div><div class="t-subhead ikinci">${esc(i.kategori || "")}</div></div>
+      <div class="bos">Giriş, çıkış ve sayım yapmak için önce depolarını ekle.</div>
+      <div class="grup"><button class="hucre" id="lDepoEkle"><span class="metin"><span class="ana">Depo Ekle</span></span>${OK}</button>
+      <button class="hucre" id="duzenleBtn"><span class="metin"><span class="ana">Bilgileri Düzenle</span></span>${OK}</button></div>`;
+    $("lDepoEkle").onclick = () => depoFormu(null);
+    $("duzenleBtn").onclick = () => ilacFormu(i);
+    $("lKaydet").disabled = true;
+    return;
+  }
+  if (!depoBul(islemDepo)) islemDepo = toplamMi() ? ilkDepo() : secDepo;
+  if (islemTur === "aktar" && depolar.length < 2) islemTur = "cikis";
+  if (!depoBul(hedefDepo) || hedefDepo === islemDepo) hedefDepo = (depolar.find((d) => d.id !== islemDepo) || {}).id || null;
+  const az = Number(i.altSinir) > 0 && depoStok(i, islemDepo) <= Number(i.altSinir) && depodaVar(i, islemDepo);
+  const turler = depolar.length > 1 ? ["giris", "cikis", "sayim", "aktar"] : ["giris", "cikis", "sayim"];
   kap.innerHTML = `
-    <div class="ozet"><div class="sayi${az ? " az" : ""}">${sayiYaz(i.stok)} ${esc(i.birim || "")}</div>
-      <div class="t-subhead ikinci">${esc(i.kategori || "")}${az ? " · stok azaldı" : ""}</div></div>
+    <div class="ozet"><div class="sayi">${sayiYaz(i.stok)} ${esc(i.birim || "")}</div>
+      <div class="t-subhead ikinci">Bütün depolarda · ${esc(i.kategori || "")}</div></div>
+    <div class="bolum-basi">Depolarda</div>
+    <div class="grup">${depolar.map((d) => {
+      const s = depoStok(i, d.id), a = Number(i.altSinir) > 0 && depodaVar(i, d.id) && s <= Number(i.altSinir);
+      return `<div class="hucre${a ? " az" : ""}"><span class="metin"><span class="ana">${esc(d.ad)}</span></span><span class="deger">${a ? sem("uyari", "uyari-sem") : ""}${sayiYaz(s)} ${esc(i.birim || "")}</span></div>`;
+    }).join("")}</div>
+    <div class="bolum-basi">İşlem</div>
     <div class="bolumlu" role="tablist" id="turSec">
-      ${["giris", "cikis", "sayim"].map((t) => `<button role="tab" data-t="${t}" class="${islemTur === t ? "secili" : ""}">${TUR_AD[t]}</button>`).join("")}
+      ${turler.map((t) => `<button role="tab" data-t="${t}" class="${islemTur === t ? "secili" : ""}">${TUR_AD[t]}</button>`).join("")}
+    </div>
+    <div class="grup">
+      <label class="hucre"><span class="etiket">${islemTur === "aktar" ? "Nereden" : "Depo"}</span><select id="islemDepoSec">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === islemDepo ? " selected" : ""}>${esc(d.ad)} (${sayiYaz(depoStok(i, d.id))})</option>`).join("")}</select>${OK}</label>
+      ${islemTur === "aktar" ? `<label class="hucre"><span class="etiket">Nereye</span><select id="hedefDepoSec">${depolar.filter((d) => d.id !== islemDepo).map((d) => `<option value="${esc(d.id)}"${d.id === hedefDepo ? " selected" : ""}>${esc(d.ad)} (${sayiYaz(depoStok(i, d.id))})</option>`).join("")}</select>${OK}</label>` : ""}
     </div>
     <div class="bolum-basi">${islemTur === "sayim" ? "Raftaki Sayı" : "Miktar"}</div>
     <div class="grup"><div class="hucre miktar-hucre">
@@ -385,19 +460,23 @@ function ilacSayfasiTazele(ilk) {
     ${son.length ? `<div class="bolum-basi">Son Hareketler</div><div class="grup">${son.map((h) => hareketHucre(h, true)).join("")}</div>` : ""}`;
   const g = $("mGir"); g.value = eski;
   const guncelle = () => {
-    const m = sayiOku(g.value), y = $("sonucYazi"), st = Number(i.stok || 0);
+    const m = sayiOku(g.value), y = $("sonucYazi"), st = depoStok(i, islemDepo);
     const gecerli = isFinite(m) && m >= 0 && (islemTur === "sayim" || m > 0);
     $("lKaydet").disabled = !gecerli;
     levhaKirli = !!g.value;
-    if (!gecerli) { y.textContent = islemTur === "sayim" ? "Rafta saydığın gerçek sayıyı yaz." : ""; return; }
-    if (islemTur === "sayim") { const f = m - st; y.textContent = f === 0 ? "Sistemdeki sayıyla aynı." : `Sistemde ${sayiYaz(st)}. Fark ${f > 0 ? "+" : ""}${sayiYaz(f)}.`; }
-    else y.textContent = `Yeni stok ${sayiYaz(islemTur === "giris" ? st + m : st - m)} ${i.birim || ""}.`;
+    const dAd = depoAd(islemDepo);
+    if (!gecerli) { y.textContent = islemTur === "sayim" ? `${dAd} rafında saydığın gerçek sayıyı yaz.` : ""; return; }
+    if (islemTur === "sayim") { const f = m - st; y.textContent = f === 0 ? `${dAd}: sistemdeki sayıyla aynı.` : `${dAd} sistemde ${sayiYaz(st)}. Fark ${f > 0 ? "+" : ""}${sayiYaz(f)}.`; }
+    else if (islemTur === "aktar") y.textContent = `${dAd} ${sayiYaz(st - m)}, ${depoAd(hedefDepo)} ${sayiYaz(depoStok(i, hedefDepo) + m)} ${i.birim || ""} olacak.`;
+    else y.textContent = `${dAd} yeni stok ${sayiYaz(islemTur === "giris" ? st + m : st - m)} ${i.birim || ""}.`;
   };
   g.addEventListener("input", guncelle);
   g.addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("lKaydet").disabled) hareketKaydet(); });
   guncelle();
   if (odakta) g.focus();
   $("turSec").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; islemTur = b.dataset.t; ilacSayfasiTazele(); };
+  $("islemDepoSec").onchange = (e) => { islemDepo = e.target.value; ilacSayfasiTazele(); };
+  if ($("hedefDepoSec")) $("hedefDepoSec").onchange = (e) => { hedefDepo = e.target.value; guncelle(); };
   const adim = (d) => { const v = Math.max(0, (sayiOku(g.value) || 0) + d); g.value = String(v).replace(".", ","); guncelle(); titresim(); };
   $("mArti").onclick = () => adim(1);
   $("mEksi").onclick = () => adim(-1);
@@ -408,14 +487,35 @@ function hareketKaydet() {
   const i = ilacBul(levhaIlac); if (!i) return;
   const m = sayiOku($("mGir").value);
   if (!isFinite(m) || m < 0 || (islemTur !== "sayim" && m === 0)) return;
-  const st = Number(i.stok || 0);
-  if (islemTur === "cikis" && m > st && !confirm(`Stokta ${sayiYaz(st)} ${i.birim || ""} görünüyor. Yine de ${sayiYaz(m)} çıkış yapılsın mı?`)) return;
-  const sonraki = islemTur === "giris" ? st + m : islemTur === "cikis" ? st - m : m;
+  const d = islemDepo; if (!depoBul(d)) return;
+  const aktar = islemTur === "aktar";
+  if (aktar && (!depoBul(hedefDepo) || hedefDepo === d)) return;
+  const st = depoStok(i, d);
+  if ((islemTur === "cikis" || aktar) && m > st && !confirm(`${depoAd(d)} deposunda ${sayiYaz(st)} ${i.birim || ""} görünüyor. Yine de ${sayiYaz(m)} ${aktar ? "aktarılsın" : "çıkış yapılsın"} mı?`)) return;
+  const sonraki = islemTur === "giris" ? st + m : islemTur === "sayim" ? m : st - m;
   const b = writeBatch(db);
-  b.set(doc(collection(db, "hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: islemTur, miktar: m, onceki: st, sonraki, kim: ben.ad, uid: ben.uid, zaman: serverTimestamp() });
+  const kayit = { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: islemTur, miktar: m, onceki: st, sonraki, depoId: d, depoAd: depoAd(d), kim: ben.ad, uid: ben.uid, zaman: serverTimestamp() };
+  if (aktar) Object.assign(kayit, { hedefId: hedefDepo, hedefAd: depoAd(hedefDepo), hedefOnceki: depoStok(i, hedefDepo) });
+  b.set(doc(collection(db, "hareketler")), kayit);
   const ref = doc(db, "ilaclar", i.id);
-  if (islemTur === "sayim") b.update(ref, { stok: m, guncel: serverTimestamp(), sonSayim: serverTimestamp() });
-  else b.update(ref, { stok: increment(islemTur === "giris" ? m : -m), guncel: serverTimestamp() });
+  const deg = { guncel: serverTimestamp() };
+  if (!i.stoklar || typeof i.stoklar !== "object") {
+    // Eski kayıt: depolara bölünmemiş stok önce ilk depoya yazılır, sonra işlem uygulanır
+    const s = stoklarTam(i);
+    s[d] = sonraki;
+    if (aktar) s[hedefDepo] = Number(s[hedefDepo] || 0) + m;
+    deg.stoklar = s;
+    deg.stok = Object.values(s).reduce((a, x) => a + Number(x || 0), 0);
+  } else if (islemTur === "sayim") {
+    deg["stoklar." + d] = m; deg.stok = increment(m - st);
+  } else if (aktar) {
+    deg["stoklar." + d] = increment(-m); deg["stoklar." + hedefDepo] = increment(m);
+  } else {
+    const f = islemTur === "giris" ? m : -m;
+    deg["stoklar." + d] = increment(f); deg.stok = increment(f);
+  }
+  if (islemTur === "sayim") deg.sonSayim = serverTimestamp();
+  b.update(ref, deg);
   b.commit().catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
   titresim();
   levhaKapat(true);
@@ -440,10 +540,11 @@ function ilacFormu(i) {
       <label class="hucre"><span class="etiket">Kategori</span><select id="fKat">${katlar.map((k) => `<option${k === kat ? " selected" : ""}>${esc(k)}</option>`).join("")}<option value="__yeni">Yeni kategori…</option></select>${OK}</label>
       <label class="hucre gizli" id="fKatYeniSatir"><span class="etiket">Yeni kategori</span><input id="fKatYeni" maxlength="30" placeholder="ör. Kükürtler"></label>
       <label class="hucre"><span class="etiket">Birim</span><select id="fBirim">${BIRIMLER.map((b) => `<option${b === (i ? i.birim : "Kutu") ? " selected" : ""}>${b}</option>`).join("")}</select>${OK}</label>
-      ${yeni ? `<label class="hucre"><span class="etiket">Şu anki stok</span><input id="fStok" inputmode="decimal" placeholder="0"></label>` : ""}
+      ${yeni && depolar.length ? `<label class="hucre"><span class="etiket">Hangi depoda</span><select id="fDepo">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === (toplamMi() ? ilkDepo() : secDepo) ? " selected" : ""}>${esc(d.ad)}</option>`).join("")}</select>${OK}</label>
+      <label class="hucre"><span class="etiket">Şu anki stok</span><input id="fStok" inputmode="decimal" placeholder="0"></label>` : ""}
       <label class="hucre"><span class="etiket">Uyarı sınırı</span><input id="fSinir" inputmode="decimal" placeholder="Yok" value="${i && Number(i.altSinir) > 0 ? sayiYaz(i.altSinir) : ""}"></label>
     </div>
-    <div class="bolum-sonu">Stok uyarı sınırına inince ilaç kırmızı görünür ve Stok sekmesinde sayı çıkar.</div>
+    <div class="bolum-sonu">${yeni && !depolar.length ? "Stok girmek için önce Ayarlar'dan depolarını ekle. " : ""}Bir depodaki stok uyarı sınırına inince ilaç o depoda kırmızı görünür.</div>
     <div class="bolum-sonu" id="fHata" style="color:var(--red)"></div>
     ${yeni ? "" : `<div class="grup" style="margin-top:28px"><button class="hucre yikici" id="fSil">İlacı Sil</button></div>`}`);
   const ad = $("fAd"), katSec = $("fKat");
@@ -465,15 +566,17 @@ function ilacFormu(i) {
     const adV = ad.value.trim().replace(/\s+/g, " ");
     const kategori = katSec.value === "__yeni" ? $("fKatYeni").value.trim() : katSec.value;
     const sinir = $("fSinir").value.trim() ? sayiOku($("fSinir").value) : 0;
-    const stok = yeni && $("fStok").value.trim() ? sayiOku($("fStok").value) : 0;
+    const stok = yeni && $("fStok") && $("fStok").value.trim() ? sayiOku($("fStok").value) : 0;
+    const fDepo = yeni && $("fDepo") ? $("fDepo").value : null;
     const birim = $("fBirim").value, h = $("fHata");
     if (!isFinite(sinir) || sinir < 0 || !isFinite(stok) || stok < 0) { h.textContent = "Sayıları kontrol et."; return; }
     if (ilaclar.find((x) => sade(x.ad) === sade(adV) && (!i || x.id !== i.id))) { h.textContent = "Bu adla bir ilaç zaten var."; return; }
     if (yeni) {
       const ref = doc(collection(db, "ilaclar"));
       const b = writeBatch(db);
-      b.set(ref, { ad: adV, kategori, birim, stok, altSinir: sinir, olusturan: ben.ad, zaman: serverTimestamp(), guncel: serverTimestamp() });
-      if (stok > 0) b.set(doc(collection(db, "hareketler")), { ilacId: ref.id, ilacAd: adV, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, kim: ben.ad, uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
+      const stoklar = {}; if (fDepo) stoklar[fDepo] = stok;
+      b.set(ref, { ad: adV, kategori, birim, stok, stoklar, altSinir: sinir, olusturan: ben.ad, zaman: serverTimestamp(), guncel: serverTimestamp() });
+      if (stok > 0 && fDepo) b.set(doc(collection(db, "hareketler")), { ilacId: ref.id, ilacAd: adV, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: fDepo, depoAd: depoAd(fDepo), kim: ben.ad, uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
       b.commit().catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
       levhaKapat(true);
     } else {
@@ -497,7 +600,12 @@ function ayarCiz() {
     <div class="grup">${liste.length ? liste.map((u) => `<div class="hucre girintili"><span class="ikon-kutu">${sem("telefon")}</span><span class="metin"><span class="ana">${esc(u.ad)}</span><span class="alt">${esc(u.cihaz || "")}${u.uid === (ben && ben.uid) ? " · bu telefon" : ""}</span></span>${u.uid === (ben && ben.uid) ? "" : `<button class="cubuk-btn yazi" style="color:var(--red)" data-cikar="${esc(u.uid)}">Çıkar</button>`}</div>`).join("") : `<div class="hucre"><span class="metin ikinci">Yükleniyor…</span></div>`}</div>
     <div class="bolum-sonu">Kaybolan ya da işten ayrılan birinin telefonunu çıkar. Tekrar katılmak için dükkan şifresi gerekir.</div>
 
-    <div class="bolum-basi">Depo</div>
+    <div class="bolum-basi">Depolar</div>
+    <div class="grup">${depolar.map((d) => `<button class="hucre girintili" data-depo-duz="${esc(d.id)}"><span class="ikon-kutu">${sem("depo-dolu")}</span><span class="metin"><span class="ana">${esc(d.ad)}</span></span><span class="deger">${ilaclar.filter((i) => depoStok(i, d.id) > 0).length} ilaç</span>${OK}</button>`).join("")}
+      <button class="hucre girintili" id="aDepoEkle"><span class="ikon-kutu">${sem("arti")}</span><span class="metin"><span class="ana" style="color:var(--tint)">Depo Ekle</span></span></button></div>
+    <div class="bolum-sonu">${depolar.length ? "Adını değiştirmek için depoya dokun. İçinde ilaç olan depo silinmez, önce stoğu başka depoya aktar." : "İlk eklediğin depoya şu an kayıtlı bütün stok yazılır, hiçbir kayıt silinmez."}</div>
+
+    <div class="bolum-basi">Dükkan</div>
     <div class="grup">
       <button class="hucre girintili" id="aSifre"><span class="ikon-kutu">${sem("kilit")}</span><span class="metin"><span class="ana">Dükkan Şifresi</span></span>${OK}</button>
       <button class="hucre girintili" id="aYedek"><span class="ikon-kutu">${sem("indir")}</span><span class="metin"><span class="ana">Yedek İndir</span></span><span class="deger">${ilaclar.length} ilaç</span></button>
@@ -509,6 +617,8 @@ function ayarCiz() {
   $("aAd").onclick = adDegistir;
   $("aSifre").onclick = sifreDegistir;
   $("aYedek").onclick = yedekIndir;
+  $("aDepoEkle").onclick = () => depoFormu(null);
+  $("s-ayar").querySelectorAll("[data-depo-duz]").forEach((b) => b.onclick = () => depoFormu(depoBul(b.dataset.depoDuz)));
   $("aCikis").onclick = async () => {
     if (!confirm("Bu telefon depodan çıkarılsın mı? Tekrar girmek için şifre gerekir.")) return;
     try { await deleteDoc(doc(db, "uyeler", ben.uid)); } catch (e) {}
@@ -519,6 +629,43 @@ function ayarCiz() {
     if (!u || !confirm(`${u.ad} (${u.cihaz || "telefon"}) depodan çıkarılsın mı?`)) return;
     deleteDoc(doc(db, "uyeler", u.uid)).catch((e) => alert("Olmadı: " + (e.code || e.message)));
   });
+}
+function depoFormu(d) {
+  const yeni = !d;
+  levhaAc({ sol: `<button class="cubuk-btn yazi" id="dVazgec">Vazgeç</button>`, orta: yeni ? "Yeni Depo" : "Depo", sag: `<button class="cubuk-btn kalin" id="dKaydet" disabled>${yeni ? "Ekle" : "Kaydet"}</button>` }, `
+    <div class="grup" style="margin-top:8px"><label class="hucre"><input id="dAd" maxlength="24" style="text-align:left" placeholder="Deponun adı" value="${esc(d ? d.ad : "")}" autocomplete="off"></label></div>
+    <div class="bolum-sonu">${yeni && !depolar.length ? "Şu an kayıtlı bütün stok bu depoya yazılır. Sonra ikinci depoyu ekleyip aktarabilirsin." : "Depolar Stok sekmesinin üstünde sırayla görünür."}</div>
+    <div class="bolum-sonu" id="dHata" style="color:var(--red)"></div>
+    ${yeni ? "" : `<div class="grup" style="margin-top:28px"><button class="hucre yikici" id="dSil">Depoyu Sil</button></div>`}`);
+  const g = $("dAd");
+  g.oninput = () => { $("dKaydet").disabled = !g.value.trim(); levhaKirli = true; };
+  $("dVazgec").onclick = () => levhaKapat();
+  $("dKaydet").onclick = () => {
+    const ad = g.value.trim().replace(/\s+/g, " ");
+    if (!ad) return;
+    if (depolar.find((x) => sade(x.ad) === sade(ad) && (!d || x.id !== d.id))) { $("dHata").textContent = "Bu adla bir depo zaten var."; return; }
+    if (d) { updateDoc(doc(db, "depolar", d.id), { ad }).catch((e) => alert("Kaydedilemedi: " + (e.code || e.message))); levhaKapat(true); return; }
+    const ref = doc(collection(db, "depolar"));
+    const b = writeBatch(db);
+    b.set(ref, { ad, sira: depolar.reduce((a, x) => Math.max(a, x.sira || 0), 0) + 1, olusturan: ben.ad, zaman: serverTimestamp() });
+    if (!depolar.length) {
+      // İlk depo: depolara bölünmemiş bütün stok buraya yazılır (kayıt silinmez)
+      for (const i of ilaclar) if (!i.stoklar || typeof i.stoklar !== "object") b.update(doc(db, "ilaclar", i.id), { stoklar: { [ref.id]: Number(i.stok || 0) } });
+      secDepo = ref.id; ls("md_depo", ref.id);
+    }
+    b.commit().catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
+    titresim(); levhaKapat(true);
+  };
+  if (!yeni) $("dSil").onclick = () => {
+    const dolu = ilaclar.filter((i) => depoStok(i, d.id) !== 0);
+    if (dolu.length) { $("dHata").textContent = `${d.ad} içinde ${dolu.length} ilacın stoğu var. Önce başka depoya aktar ya da sayımla sıfırla.`; return; }
+    if (depolar.length === 1 && ilaclar.length) { $("dHata").textContent = "Son depo silinemez."; return; }
+    if (!confirm(`${d.ad} silinsin mi? Geçmişteki hareketleri kalır.`)) return;
+    deleteDoc(doc(db, "depolar", d.id)).catch((e) => alert("Silinemedi: " + (e.code || e.message)));
+    if (secDepo === d.id) { secDepo = "toplam"; ls("md_depo", "toplam"); }
+    levhaKapat(true);
+  };
+  setTimeout(() => g.focus(), 350);
 }
 function adDegistir() {
   levhaAc({ sol: `<button class="cubuk-btn yazi" id="nVazgec">Vazgeç</button>`, orta: "Adın", sag: `<button class="cubuk-btn kalin" id="nKaydet">Kaydet</button>` },
@@ -552,7 +699,7 @@ function sifreDegistir() {
 }
 function yedekIndir() {
   const temiz = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v && typeof v === "object" && typeof v.toDate === "function") ? v.toDate().toISOString() : v));
-  const veri = { program: "macar-depo", surum: SURUM, tarih: new Date().toISOString(), ilaclar: temiz(ilaclar), hareketler: temiz(hareketler) };
+  const veri = { program: "macar-depo", surum: SURUM, tarih: new Date().toISOString(), depolar: temiz(depolar), ilaclar: temiz(ilaclar), hareketler: temiz(hareketler) };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(veri, null, 1)], { type: "application/json" }));
   a.download = "macar-depo-yedek-" + new Date().toISOString().slice(0, 10) + ".json";
@@ -565,7 +712,7 @@ async function uc3dAc() {
   document.body.classList.add("uc-acik");
   $("sahne3d").classList.remove("gizli");
   if (!uc) {
-    if (!ucYukleniyor) ucYukleniyor = import("./depo3d.js?v=1.1.1").then((m) => m.kur($("sahne3d"), { ilacSec: (id) => ilacSayfasi(id) }));
+    if (!ucYukleniyor) ucYukleniyor = import("./depo3d.js?v=1.2.0").then((m) => m.kur($("sahne3d"), { ilacSec: (id) => ilacSayfasi(id) }));
     uc = await ucYukleniyor;
   }
   if (aktifSayfa !== "depo") return;
@@ -578,8 +725,8 @@ function uc3dKapat() {
 }
 function uc3dGuncelle() {
   if (!uc) return;
-  const katlar = kategoriler().filter((k) => ilaclar.some((i) => i.kategori === k));
-  uc.guncelle(katlar.map((k) => ({ ad: k, ilaclar: ilaclar.filter((i) => i.kategori === k).map((i) => ({ id: i.id, ad: i.ad, stok: Number(i.stok || 0), az: azMi(i), altSinir: Number(i.altSinir || 0) })) })));
+  const katlar = kategoriler().filter((k) => ilaclar.some((i) => i.kategori === k && (toplamMi() || depodaVar(i, secDepo))));
+  uc.guncelle(katlar.map((k) => ({ ad: k, ilaclar: ilaclar.filter((i) => i.kategori === k && (toplamMi() || depodaVar(i, secDepo))).map((i) => ({ id: i.id, ad: i.ad, stok: gorunenStok(i), az: azMi(i), altSinir: Number(i.altSinir || 0) })) })));
 }
 
 /* ---------------- servis çalışanı ---------------- */
