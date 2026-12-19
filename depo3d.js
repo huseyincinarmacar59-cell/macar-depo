@@ -112,7 +112,7 @@ export async function kur(kap, { ilacSec }) {
           depo.add(raf);
         }
         const et = etiketYap(g.s.ad + "  " + g.s.ilaclar.length);
-        et.position.set(x + g.gen / 2, 1.06, z); depo.add(et);
+        et.position.set(x + g.gen / 2, 1.24, z); depo.add(et);
         g.s.ilaclar.forEach((il, n) => {
           const r = Math.floor(n / RAF_BASI), yer = n % RAF_BASI;
           const kat = RAF_KATLAR.length - 1 - Math.floor(yer / KAT_BASI), sutun = yer % KAT_BASI;   // üst kattan başla, göz hizası
@@ -176,7 +176,7 @@ export async function kur(kap, { ilacSec }) {
     renderer.setSize(w, h, false); kamera.aspect = w / h; kamera.updateProjectionMatrix();
   }
   window.addEventListener("resize", boyutla);
-  window.__md3d = { kamera, koliler, renderer };   // test için
+  
 
   let calisiyor = false;
   function dongu() {
