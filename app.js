@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.5.0";
+const SURUM = "1.5.1";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -341,7 +341,7 @@ function araCiz() {
     if (!q) h += `<div class="bos">Hangi ilacı arıyorsun? Hangi depoda, hangi rafta ve kaç tane olduğu çıkar.</div>`;
     else if (!liste.length) h += `<div class="bos">“${esc(q)}” stokta yok.</div>`;
     else h += `<div class="grup">${liste.slice(0, 60).map((i) => {
-      const yer = depolar.filter((d) => depoStok(i, d.id) > 0).map((d) => `${d.ad} ${sayiYaz(depoStok(i, d.id))}`).join(" · ");
+      const yer = depolar.filter((d) => depoStok(i, d.id) > 0).map((d) => `${duzAd(d.ad)} ${sayiYaz(depoStok(i, d.id))}`).join(" · ");
       return `<button class="hucre" data-ilac="${esc(i.id)}"><span class="metin"><span class="ana">${esc(i.ad)}</span><span class="alt">${esc(yer)} · ${esc(i.kategori || "")} rafı</span></span><span class="deger">${sayiYaz(i.stok)} ${esc(i.birim || "")}</span>${OK}</button>`;
     }).join("")}</div>`;
     el.innerHTML = h; aramaBagla(araCiz);
@@ -353,7 +353,7 @@ function azalanCiz() {
   for (const d of depolar) {
     const l = depodakiler(d.id).filter((i) => azMi(i, d.id));
     if (!l.length) continue; var_ = true;
-    h += `<div class="bolum-basi">${esc(d.ad)}</div><div class="grup">${l.map((i) => ilacHucre(i, d.id)).join("")}</div>`;
+    h += `<div class="bolum-basi">${esc(duzAd(d.ad))}</div><div class="grup">${l.map((i) => ilacHucre(i, d.id)).join("")}</div>`;
   }
   if (!var_) h = `<div class="bos"><span class="t-title3">Azalan ilaç yok</span>Bir ilacın stoğu uyarı sınırına inince burada çıkar.</div>`;
   $("s-stok").innerHTML = h + `<div class="durum-notu">${esc(durumNotu())}</div>`;
@@ -479,15 +479,15 @@ function ilacSayfasiTazele(ilk) {
     <div class="bolum-basi">Depolarda</div>
     <div class="grup">${depolar.filter((d) => depoStok(i, d.id) > 0).length ? "" : `<div class="hucre"><span class="metin ikinci">Hiçbir depoda yok</span></div>`}${depolar.filter((d) => depoStok(i, d.id) > 0).map((d) => {
       const s = depoStok(i, d.id), a = azMi(i, d.id);
-      return `<div class="hucre${a ? " az" : ""}"><span class="metin"><span class="ana">${esc(d.ad)}</span></span><span class="deger">${a ? sem("uyari", "uyari-sem") : ""}${sayiYaz(s)} ${esc(i.birim || "")}</span></div>`;
+      return `<div class="hucre${a ? " az" : ""}"><span class="metin"><span class="ana">${esc(duzAd(d.ad))}</span></span><span class="deger">${a ? sem("uyari", "uyari-sem") : ""}${sayiYaz(s)} ${esc(i.birim || "")}</span></div>`;
     }).join("")}</div>
     <div class="bolum-basi">İşlem</div>
     <div class="bolumlu" role="tablist" id="turSec">
       ${turler.map((t) => `<button role="tab" data-t="${t}" class="${islemTur === t ? "secili" : ""}">${TUR_AD[t]}</button>`).join("")}
     </div>
     <div class="grup">
-      <label class="hucre"><span class="etiket">${islemTur === "aktar" ? "Nereden" : "Depo"}</span><select id="islemDepoSec">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === islemDepo ? " selected" : ""}>${esc(d.ad)} (${sayiYaz(depoStok(i, d.id))})</option>`).join("")}</select>${OK}</label>
-      ${islemTur === "aktar" ? `<label class="hucre"><span class="etiket">Nereye</span><select id="hedefDepoSec">${depolar.filter((d) => d.id !== islemDepo).map((d) => `<option value="${esc(d.id)}"${d.id === hedefDepo ? " selected" : ""}>${esc(d.ad)} (${sayiYaz(depoStok(i, d.id))})</option>`).join("")}</select>${OK}</label>` : ""}
+      <label class="hucre"><span class="etiket">${islemTur === "aktar" ? "Nereden" : "Depo"}</span><select id="islemDepoSec">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === islemDepo ? " selected" : ""}>${esc(duzAd(d.ad))} (${sayiYaz(depoStok(i, d.id))})</option>`).join("")}</select>${OK}</label>
+      ${islemTur === "aktar" ? `<label class="hucre"><span class="etiket">Nereye</span><select id="hedefDepoSec">${depolar.filter((d) => d.id !== islemDepo).map((d) => `<option value="${esc(d.id)}"${d.id === hedefDepo ? " selected" : ""}>${esc(duzAd(d.ad))} (${sayiYaz(depoStok(i, d.id))})</option>`).join("")}</select>${OK}</label>` : ""}
     </div>
     <div class="bolum-basi">${islemTur === "sayim" ? "Raftaki Sayı" : "Miktar"}</div>
     <div class="grup"><div class="hucre miktar-hucre">
@@ -584,7 +584,7 @@ function ilacFormu(i) {
       <label class="hucre"><span class="etiket">Kategori</span><select id="fKat">${katlar.map((k) => `<option${k === kat ? " selected" : ""}>${esc(k)}</option>`).join("")}<option value="__yeni">Yeni kategori…</option></select>${OK}</label>
       <label class="hucre gizli" id="fKatYeniSatir"><span class="etiket">Yeni kategori</span><input id="fKatYeni" maxlength="30" placeholder="ör. Kükürtler"></label>
       <label class="hucre"><span class="etiket">Birim</span><select id="fBirim">${BIRIMLER.map((b) => `<option${b === (i ? i.birim : "Kutu") ? " selected" : ""}>${b}</option>`).join("")}</select>${OK}</label>
-      ${yeni && depolar.length ? `<label class="hucre"><span class="etiket">Hangi depoda</span><select id="fDepo">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === varsayilanDepo() ? " selected" : ""}>${esc(d.ad)}</option>`).join("")}</select>${OK}</label>
+      ${yeni && depolar.length ? `<label class="hucre"><span class="etiket">Hangi depoda</span><select id="fDepo">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === varsayilanDepo() ? " selected" : ""}>${esc(duzAd(d.ad))}</option>`).join("")}</select>${OK}</label>
       <label class="hucre"><span class="etiket">Şu anki stok</span><input id="fStok" inputmode="decimal" placeholder="0"></label>` : ""}
       <label class="hucre"><span class="etiket">Uyarı sınırı</span><input id="fSinir" inputmode="decimal" placeholder="Yok" value="${i && Number(i.altSinir) > 0 ? sayiYaz(i.altSinir) : ""}"></label>
     </div>
@@ -658,7 +658,7 @@ function ayarCiz() {
     <div class="bolum-sonu">Kaybolan ya da işten ayrılan birinin telefonunu çıkar. Tekrar katılmak için dükkan şifresi gerekir.</div>
 
     <div class="bolum-basi">Depolar</div>
-    <div class="grup">${depolar.map((d) => `<button class="hucre girintili" data-depo-duz="${esc(d.id)}"><span class="ikon-kutu">${sem("depo-dolu")}</span><span class="metin"><span class="ana">${esc(d.ad)}</span></span><span class="deger">${ilaclar.filter((i) => depoStok(i, d.id) > 0).length} ilaç</span>${OK}</button>`).join("")}
+    <div class="grup">${depolar.map((d) => `<button class="hucre girintili" data-depo-duz="${esc(d.id)}"><span class="ikon-kutu">${sem("depo-dolu")}</span><span class="metin"><span class="ana">${esc(duzAd(d.ad))}</span></span><span class="deger">${ilaclar.filter((i) => depoStok(i, d.id) > 0).length} ilaç</span>${OK}</button>`).join("")}
       <button class="hucre girintili" id="aDepoEkle"><span class="ikon-kutu">${sem("arti")}</span><span class="metin"><span class="ana" style="color:var(--tint)">Depo Ekle</span></span></button></div>
     <div class="bolum-sonu">${depolar.length ? "Adını değiştirmek için depoya dokun. İçinde ilaç olan depo silinmez, önce stoğu başka depoya aktar." : "İlk eklediğin depoya şu an kayıtlı bütün stok yazılır, hiçbir kayıt silinmez."}</div>
 
@@ -796,7 +796,7 @@ function anaGuncelle() {
     if (!depoBul(aktifDepo)) aktifDepo = ilkDepo();
     sec.innerHTML = depolar.length <= 8
       ? `<div class="bolumlu cam" data-anahtar="depo">${depolar.map((d) => `<button class="${d.id === aktifDepo ? "secili" : ""}" data-depo-sec="${esc(d.id)}">${esc(kisaAd(d.ad))}</button>`).join("")}</div>`
-      : `<div class="grup"><label class="hucre"><span class="etiket">Depo</span><select id="depoSecim">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === aktifDepo ? " selected" : ""}>${esc(d.ad)}</option>`).join("")}</select>${OK}</label></div>`;
+      : `<div class="grup"><label class="hucre"><span class="etiket">Depo</span><select id="depoSecim">${depolar.map((d) => `<option value="${esc(d.id)}"${d.id === aktifDepo ? " selected" : ""}>${esc(duzAd(d.ad))}</option>`).join("")}</select>${OK}</label></div>`;
     sec.querySelectorAll("[data-depo-sec]").forEach((b) => b.onclick = () => depoSec(b.dataset.depoSec));
     requestAnimationFrame(() => { damlalar(sec); const s = sec.querySelector(".secili"); const b = sec.querySelector(".bolumlu"); if (s && b) b.scrollLeft = s.offsetLeft - (b.clientWidth - s.offsetWidth) / 2; });
     // başlık: seçili depo ve içindeki ilaç sayısı
