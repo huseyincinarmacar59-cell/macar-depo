@@ -2,33 +2,68 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function girdi() { return request.auth != null; }
-    function uye() { return girdi() && exists(/databases/$(database)/documents/uyeler/$(request.auth.uid)); }
+    function yol(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
+    // Yönetici: yönetim panelinden yönetici şifresiyle giren cihaz
+    function yonetici() { return girdi() && exists(yol("yoneticiler", request.auth.uid)); }
+    function uyeVar() { return girdi() && exists(yol("uyeler", request.auth.uid)); }
+    function uyeBelge() { return get(yol("uyeler", request.auth.uid)).data; }
+    // Depoya katılmış ve dondurulmamış telefon ya da yönetici
+    function uye() { return yonetici() || (uyeVar() && uyeBelge().get("dondur", false) != true); }
+    // Yetki: bakis (sadece bakar), hareket (giriş/çıkış/aktar), sayim (+ sayım), tam (her şey)
+    function yetki() { return yonetici() ? "tam" : uyeBelge().get("yetki", "tam"); }
+    function tam() { return uye() && yetki() == "tam"; }
 
-    // Dükkan şifresinin özeti: kimse okuyamaz. İlk kurulumda bir kere yazılır, üyeler değiştirebilir.
+    // Şifre özetleri: kimse okuyamaz
     match /gizli/{belge} {
       allow read: if false;
-      allow create: if girdi() && belge == "giris" && request.resource.data.ozet is string;
-      allow update: if uye() && request.resource.data.ozet is string;
+      allow create: if (girdi() && belge == "giris" && request.resource.data.ozet is string)
+                    || (belge == "admin" && uye() && request.resource.data.ozet is string);
+      allow update: if request.resource.data.ozet is string
+                    && ((belge == "giris" && tam()) || (belge == "admin" && yonetici()));
     }
-    // Depo kuruldu mu? Herkes (giriş yapmış telefon) bakabilir.
+    // Kurulum bilgisi: giriş yapmış herkes bakabilir
     match /durum/{belge} {
       allow read: if girdi();
-      allow create: if girdi() && exists(/databases/$(database)/documents/gizli/giris);
+      allow create: if (belge == "kurulum" && girdi() && exists(yol("gizli", "giris")))
+                    || (belge == "yonetim" && yonetici());
     }
-    // Telefonlar: doğru şifreyle kendini ekler; üyeler listeyi görür ve çıkarabilir.
+    // Yöneticiler: doğru yönetici şifresiyle kendini ekler
+    match /yoneticiler/{uid} {
+      allow read: if yonetici() || (girdi() && request.auth.uid == uid);
+      allow create, update: if girdi() && request.auth.uid == uid
+        && exists(yol("gizli", "admin"))
+        && request.resource.data.anahtar == get(yol("gizli", "admin")).data.ozet;
+      allow delete: if yonetici();
+    }
+    // Telefonlar: doğru dükkan şifresiyle kendini ekler; yetki ve dondurmayı yalnızca yönetici değiştirir
     match /uyeler/{uid} {
+      allow get: if girdi() && request.auth.uid == uid;
       allow read: if uye();
       allow create: if girdi() && request.auth.uid == uid
-        && request.resource.data.anahtar == get(/databases/$(database)/documents/gizli/giris).data.ozet;
-      allow update: if uye() && request.auth.uid == uid
-        && request.resource.data.anahtar == resource.data.anahtar;
-      allow delete: if uye();
+        && request.resource.data.anahtar == get(yol("gizli", "giris")).data.ozet
+        && !("yetki" in request.resource.data) && !("dondur" in request.resource.data);
+      allow update: if yonetici()
+        || (uye() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ad"]));
+      allow delete: if yonetici() || (girdi() && request.auth.uid == uid) || tam();
     }
-    // Stok verisi: yalnızca depoya katılmış telefonlar
-    match /ilaclar/{id} { allow read, write: if uye(); }
-    match /depolar/{id} { allow read, write: if uye(); }
+    // Stok verisi
+    match /ilaclar/{id} {
+      allow read: if uye();
+      allow create, delete: if tam();
+      allow update: if tam()
+        || (uye() && yetki() in ["hareket", "sayim"]
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["stok", "stoklar", "guncel", "sonSayim"]));
+    }
+    match /depolar/{id} {
+      allow read: if uye();
+      allow write: if tam();
+    }
+    // Hareketler: silinmez, değiştirilmez; düzeltmeler yeni kayıt olarak eklenir
     match /hareketler/{id} {
-      allow read, create: if uye();
+      allow read: if uye();
+      allow create: if tam()
+        || (uye() && yetki() == "sayim" && request.resource.data.tur in ["giris", "cikis", "aktar", "sayim"])
+        || (uye() && yetki() == "hareket" && request.resource.data.tur in ["giris", "cikis", "aktar"]);
       allow update, delete: if false;
     }
   }

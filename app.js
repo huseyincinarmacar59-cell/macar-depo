@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.5.1";
+const SURUM = "1.6.0";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -22,7 +22,7 @@ const VARSAYILAN_KATEGORI = ["Ot İlaçları", "Mantar İlaçları", "Böcek İl
 const BIRIMLER = ["Adet", "Kutu", "Koli", "Litre", "Kg", "Paket"];
 const TEMALAR = [["sade", "Sade", "#f2f2f7", "#8e8e93"], ["mor", "Mor", "#9a7bf0", "#e57bbf"], ["pembe", "Pembe", "#f08bbf", "#ffb07a"], ["okyanus", "Okyanus", "#4fb3e8", "#4ad6c0"],
   ["orman", "Orman", "#6cc98f", "#c7d66a"], ["gunbatimi", "Gün Batımı", "#ffb067", "#e2508a"], ["gece", "Gece", "#3b2f7a", "#6a2f63"]];
-const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar" };
+const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar", duzeltme: "Düzeltme", geriAl: "Geri Alındı" };
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -97,6 +97,10 @@ const azMi = (i, d) => { const s = depoStok(i, d); return Number(i.altSinir) > 0
 const trBaslik = (s) => String(s || "").toLocaleLowerCase("tr-TR").replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toLocaleUpperCase("tr-TR"));
 const duzAd = (s) => (s === String(s).toLocaleUpperCase("tr-TR") ? trBaslik(s) : String(s || "")).trim();
 const kisaAd = (s) => { const k = duzAd(s).replace(/(^|\s)depo(su)?(\s|$)/gi, " ").replace(/\s+/g, " ").trim(); return k || duzAd(s); };
+// Yetki (yönetici panelinden verilir): bakis = sadece bakar, hareket = giriş/çıkış/aktar, sayim = + sayım, tam = her şey
+const yetkim = () => (ben && ben.yetki) || "tam";
+const tamYetki = () => yetkim() === "tam";
+const islemYapar = () => yetkim() !== "bakis";
 const varsayilanDepo = () => depoBul(aktifDepo) ? aktifDepo : ilkDepo();
 const ilacBul = (id) => ilaclar.find((x) => x.id === id);
 function kategoriler() {
@@ -179,8 +183,14 @@ function cihazAdi() {
 function uyelikKontrol() {
   dinleyiciler.push(onSnapshot(doc(db, "uyeler", ben.uid), (s) => {
     if (s.metadata.fromCache) return;
-    if (!s.exists()) cikisYap("Bu telefon depodan çıkarıldı. Tekrar katılmak için şifreyi gir.");
-    else if (s.data().ad && s.data().ad !== ben.ad) { ben.ad = s.data().ad; ls("md_uye_" + ben.uid, ben.ad); }
+    if (!s.exists()) { cikisYap("Bu telefon depodan çıkarıldı. Tekrar katılmak için şifreyi gir."); return; }
+    const v = s.data();
+    if (v.ad && v.ad !== ben.ad) { ben.ad = v.ad; ls("md_uye_" + ben.uid, ben.ad); }
+    const eskiYetki = ben.yetki, eskiDon = ben.dondur;
+    ben.yetki = v.yetki || "tam"; ben.dondur = v.dondur === true;
+    $("donNot").classList.toggle("gizli", !ben.dondur);
+    if (eskiDon && !ben.dondur) location.reload();
+    if (eskiYetki !== ben.yetki) { sayfaAc(aktifSayfa, aktifKat, true); if (levhaIlac) ilacSayfasiTazele(); }
   }, () => {}));
 }
 let acik = false;
@@ -223,6 +233,7 @@ function uygulamayiAc() {
   sayfaAc("ana", null, true);
 }
 function hataYakala(e) {
+  if (ben && ben.dondur) return;
   if (String(e && e.code).includes("permission")) cikisYap("Bu telefonun depoya erişimi yok. Şifreyle tekrar katıl.");
 }
 function durumNotu() {
@@ -252,15 +263,15 @@ function sayfaAc(ad, kat, gecmiseYazma) {
   $("buyukBaslik").textContent = sayfaBasligi(); $("kucukBaslik").textContent = sayfaBasligi();
   if (ad === "raf") $("buyukBaslik").textContent = aktifKat;
   if (ad === "ana") {
-    $("navSol").innerHTML = depolar.length ? `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
+    $("navSol").innerHTML = depolar.length && tamYetki() ? `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
     $("navSag").innerHTML = `<button class="cubuk-btn yuvarlak cam cam-bas" id="araBtn" aria-label="Ara">${sem("ara")}</button>`;
     if ($("ekleBtn")) $("ekleBtn").onclick = () => ilacFormu(null);
     $("araBtn").onclick = () => sayfaAc("ara");
   } else {
     $("navSol").innerHTML = `<button class="cubuk-btn yazi geri cam cam-bas" id="geriBtn">${sem("geri")}Depo</button>`;
     $("geriBtn").onclick = () => history.state && history.state.md ? history.back() : sayfaAc("ana");
-    $("navSag").innerHTML = ad === "raf" ? `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
-    if (ad === "raf") $("ekleBtn").onclick = () => ilacFormu(null);
+    $("navSag").innerHTML = ad === "raf" && tamYetki() ? `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>` : "";
+    if (ad === "raf" && $("ekleBtn")) $("ekleBtn").onclick = () => ilacFormu(null);
   }
   if (!gecmiseYazma && ad !== "ana") history.pushState({ md: ad, kat: kat || null }, "");
   if (ad === "ana") anaAc(); else anaKapat();
@@ -366,8 +377,8 @@ $("icerik").addEventListener("click", (e) => {
 /* ---------------- geçmiş ---------------- */
 function hareketHucre(h, ilacIcinde) {
   const t = tarihOf(h.zaman);
-  const deger = h.tur === "sayim" ? sayiYaz(h.sonraki) : h.tur === "aktar" ? sayiYaz(h.miktar) : `${h.tur === "giris" ? "+" : "−"}${sayiYaz(h.miktar)}`;
-  const fark = (h.tur === "sayim" ? ` · fark ${h.sonraki - h.onceki > 0 ? "+" : ""}${sayiYaz(h.sonraki - h.onceki)}` : "")
+  const deger = h.tur === "sayim" || h.tur === "duzeltme" ? sayiYaz(h.sonraki) : h.tur === "geriAl" ? "Geri"  : h.tur === "aktar" ? sayiYaz(h.miktar) : `${h.tur === "giris" ? "+" : "−"}${sayiYaz(h.miktar)}`;
+  const fark = (h.tur === "geriAl" ? ` · ${esc(TUR_AD[h.refTur] || "")} geri alındı` : "") + (h.tur === "sayim" || h.tur === "duzeltme" ? ` · fark ${h.sonraki - h.onceki > 0 ? "+" : ""}${sayiYaz(h.sonraki - h.onceki)}` : "")
     + (h.tur === "aktar" ? ` · ${esc(h.depoAd || "")} → ${esc(h.hedefAd || "")}` : h.depoAd ? ` · ${esc(h.depoAd)}` : "");
   const ana = ilacIcinde ? TUR_AD[h.tur] : esc(h.ilacAd);
   const alt = ilacIcinde ? `${esc(h.kim)} · ${gunBasligi(t)} ${saatYaz(t)}${fark}` : `${TUR_AD[h.tur] || ""} · ${esc(h.kim)} · ${saatYaz(t)}${fark}`;
@@ -462,17 +473,18 @@ function ilacSayfasiTazele(ilk) {
   if (!depolar.length) {
     kap.innerHTML = `<div class="ozet"><div class="sayi">${sayiYaz(i.stok)} ${esc(i.birim || "")}</div><div class="t-subhead ikinci">${esc(i.kategori || "")}</div></div>
       <div class="bos">Giriş, çıkış ve sayım yapmak için önce depolarını ekle.</div>
-      <div class="grup"><button class="hucre" id="lDepoEkle"><span class="metin"><span class="ana">Depo Ekle</span></span>${OK}</button>
+      <div class="grup" style="${tamYetki() ? "" : "display:none"}"><button class="hucre" id="lDepoEkle"><span class="metin"><span class="ana">Depo Ekle</span></span>${OK}</button>
       <button class="hucre" id="duzenleBtn"><span class="metin"><span class="ana">Bilgileri Düzenle</span></span>${OK}</button></div>`;
     $("lDepoEkle").onclick = () => depoFormu(null);
-    $("duzenleBtn").onclick = () => ilacFormu(i);
+    if ($("duzenleBtn")) $("duzenleBtn").onclick = () => ilacFormu(i);
     $("lKaydet").disabled = true;
     return;
   }
   if (!depoBul(islemDepo)) islemDepo = varsayilanDepo();
   if (islemTur === "aktar" && depolar.length < 2) islemTur = "cikis";
   if (!depoBul(hedefDepo) || hedefDepo === islemDepo) hedefDepo = (depolar.find((d) => d.id !== islemDepo) || {}).id || null;
-  const turler = depolar.length > 1 ? ["giris", "cikis", "sayim", "aktar"] : ["giris", "cikis", "sayim"];
+  const turler = ["giris", "cikis", ...(yetkim() === "hareket" ? [] : ["sayim"]), ...(depolar.length > 1 ? ["aktar"] : [])];
+  if (!turler.includes(islemTur)) islemTur = "cikis";
   kap.innerHTML = `
     <div class="ozet"><div class="sayi">${sayiYaz(i.stok)} ${esc(i.birim || "")}</div>
       <div class="t-subhead ikinci">Bütün depolarda · ${esc(i.kategori || "")}</div></div>
@@ -481,7 +493,7 @@ function ilacSayfasiTazele(ilk) {
       const s = depoStok(i, d.id), a = azMi(i, d.id);
       return `<div class="hucre${a ? " az" : ""}"><span class="metin"><span class="ana">${esc(duzAd(d.ad))}</span></span><span class="deger">${a ? sem("uyari", "uyari-sem") : ""}${sayiYaz(s)} ${esc(i.birim || "")}</span></div>`;
     }).join("")}</div>
-    <div class="bolum-basi">İşlem</div>
+    ${islemYapar() ? `<div class="bolum-basi">İşlem</div>
     <div class="bolumlu" role="tablist" id="turSec">
       ${turler.map((t) => `<button role="tab" data-t="${t}" class="${islemTur === t ? "secili" : ""}">${TUR_AD[t]}</button>`).join("")}
     </div>
@@ -496,10 +508,12 @@ function ilacSayfasiTazele(ilk) {
       <div class="adimlayici"><button id="mEksi" aria-label="Azalt">${sem("eksi")}</button><button id="mArti" aria-label="Arttır">${sem("arti")}</button></div>
     </div></div>
     <div class="bolum-sonu" id="sonucYazi"></div>
-    ${islemTur === "sayim" ? "" : `<div class="hizli">${[1, 5, 10, 20].map((n) => `<button data-n="${n}">${n}</button>`).join("")}</div>`}
-    <div class="bolum-basi">İlaç</div>
-    <div class="grup"><button class="hucre" id="duzenleBtn"><span class="metin"><span class="ana">Bilgileri Düzenle</span></span>${OK}</button></div>
+    ${islemTur === "sayim" ? "" : `<div class="hizli">${[1, 5, 10, 20].map((n) => `<button data-n="${n}">${n}</button>`).join("")}</div>`}` : `<div class="bolum-sonu">Bu telefon sadece bakabilir. İşlem yetkisini yönetici verir.</div>`}
+    ${tamYetki() ? `<div class="bolum-basi">İlaç</div>
+    <div class="grup"><button class="hucre" id="duzenleBtn"><span class="metin"><span class="ana">Bilgileri Düzenle</span></span>${OK}</button></div>` : ""}
     ${son.length ? `<div class="bolum-basi">Son Hareketler</div><div class="grup">${son.map((h) => hareketHucre(h, true)).join("")}</div>` : ""}`;
+  if ($("duzenleBtn")) $("duzenleBtn").onclick = () => ilacFormu(i);
+  if (!islemYapar()) { $("lKaydet").disabled = true; return; }
   const g = $("mGir"); g.value = eski;
   const guncelle = () => {
     const m = sayiOku(g.value), y = $("sonucYazi"), st = depoStok(i, islemDepo);
@@ -524,7 +538,7 @@ function ilacSayfasiTazele(ilk) {
   $("mArti").onclick = () => adim(1);
   $("mEksi").onclick = () => adim(-1);
   const hz = kap.querySelector(".hizli"); if (hz) hz.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; g.value = b.dataset.n; guncelle(); };
-  $("duzenleBtn").onclick = () => ilacFormu(i);
+  if ($("duzenleBtn")) $("duzenleBtn").onclick = () => ilacFormu(i);
 }
 function hareketKaydet() {
   const i = ilacBul(levhaIlac); if (!i) return;
@@ -654,17 +668,17 @@ function ayarCiz() {
     <div class="bolum-sonu">Giriş, çıkış ve sayımlar bu adla kaydedilir.</div>
 
     <div class="bolum-basi">Depodaki Telefonlar</div>
-    <div class="grup">${liste.length ? liste.map((u) => `<div class="hucre girintili"><span class="ikon-kutu">${sem("telefon")}</span><span class="metin"><span class="ana">${esc(u.ad)}</span><span class="alt">${esc(u.cihaz || "")}${u.uid === (ben && ben.uid) ? " · bu telefon" : ""}</span></span>${u.uid === (ben && ben.uid) ? "" : `<button class="cubuk-btn yazi" style="color:var(--red)" data-cikar="${esc(u.uid)}">Çıkar</button>`}</div>`).join("") : `<div class="hucre"><span class="metin ikinci">Yükleniyor…</span></div>`}</div>
+    <div class="grup">${liste.length ? liste.map((u) => `<div class="hucre girintili"><span class="ikon-kutu">${sem("telefon")}</span><span class="metin"><span class="ana">${esc(u.ad)}</span><span class="alt">${esc(u.cihaz || "")}${u.uid === (ben && ben.uid) ? " · bu telefon" : ""}</span></span>${u.uid === (ben && ben.uid) || !tamYetki() ? "" : `<button class="cubuk-btn yazi" style="color:var(--red)" data-cikar="${esc(u.uid)}">Çıkar</button>`}</div>`).join("") : `<div class="hucre"><span class="metin ikinci">Yükleniyor…</span></div>`}</div>
     <div class="bolum-sonu">Kaybolan ya da işten ayrılan birinin telefonunu çıkar. Tekrar katılmak için dükkan şifresi gerekir.</div>
 
-    <div class="bolum-basi">Depolar</div>
+    ${tamYetki() ? `<div class="bolum-basi">Depolar</div>
     <div class="grup">${depolar.map((d) => `<button class="hucre girintili" data-depo-duz="${esc(d.id)}"><span class="ikon-kutu">${sem("depo-dolu")}</span><span class="metin"><span class="ana">${esc(duzAd(d.ad))}</span></span><span class="deger">${ilaclar.filter((i) => depoStok(i, d.id) > 0).length} ilaç</span>${OK}</button>`).join("")}
       <button class="hucre girintili" id="aDepoEkle"><span class="ikon-kutu">${sem("arti")}</span><span class="metin"><span class="ana" style="color:var(--tint)">Depo Ekle</span></span></button></div>
-    <div class="bolum-sonu">${depolar.length ? "Adını değiştirmek için depoya dokun. İçinde ilaç olan depo silinmez, önce stoğu başka depoya aktar." : "İlk eklediğin depoya şu an kayıtlı bütün stok yazılır, hiçbir kayıt silinmez."}</div>
+    <div class="bolum-sonu">${depolar.length ? "Adını değiştirmek için depoya dokun. İçinde ilaç olan depo silinmez, önce stoğu başka depoya aktar." : "İlk eklediğin depoya şu an kayıtlı bütün stok yazılır, hiçbir kayıt silinmez."}</div>` : ""}
 
     <div class="bolum-basi">Dükkan</div>
     <div class="grup">
-      <button class="hucre girintili" id="aSifre"><span class="ikon-kutu">${sem("kilit")}</span><span class="metin"><span class="ana">Dükkan Şifresi</span></span>${OK}</button>
+      ${tamYetki() ? `<button class="hucre girintili" id="aSifre"><span class="ikon-kutu">${sem("kilit")}</span><span class="metin"><span class="ana">Dükkan Şifresi</span></span>${OK}</button>` : ""}
       <button class="hucre girintili" id="aYedek"><span class="ikon-kutu">${sem("indir")}</span><span class="metin"><span class="ana">Yedek İndir</span></span><span class="deger">${ilaclar.length} ilaç</span></button>
     </div>
     <div class="bolum-sonu">Yedek dosyası bütün ilaçları ve hareketleri içerir. Ayda bir indirip sakla.</div>
@@ -675,9 +689,9 @@ function ayarCiz() {
   damlalar($("s-ayar"));
   $("s-ayar").querySelectorAll("[data-gor]").forEach((b) => b.onclick = () => { ls("md_gorunum", b.dataset.gor); window.mdTemaUygula(b.dataset.gor); ayarCiz(); });
   $("s-ayar").querySelectorAll("[data-tema-sec]").forEach((b) => b.onclick = () => { ls("md_tema", b.dataset.temaSec); window.mdTemaUygula(null, b.dataset.temaSec); ayarCiz(); titresim(); });
-  $("aSifre").onclick = sifreDegistir;
+  if ($("aSifre")) $("aSifre").onclick = sifreDegistir;
   $("aYedek").onclick = yedekIndir;
-  $("aDepoEkle").onclick = () => depoFormu(null);
+  if ($("aDepoEkle")) $("aDepoEkle").onclick = () => depoFormu(null);
   $("s-ayar").querySelectorAll("[data-depo-duz]").forEach((b) => b.onclick = () => depoFormu(depoBul(b.dataset.depoDuz)));
   $("aCikis").onclick = async () => {
     if (!confirm("Bu telefon depodan çıkarılsın mı? Tekrar girmek için şifre gerekir.")) return;
@@ -808,7 +822,7 @@ function anaGuncelle() {
     if (!ls("md_ipucu")) {
       if (!not_.dataset.gosterildi) { not_.dataset.gosterildi = "1"; not_.classList.remove("sondu"); not_.textContent = "Rafa dokun: liste. Koliye dokun: giriş, çıkış, sayım."; setTimeout(() => { not_.classList.add("sondu"); ls("md_ipucu", "1"); }, 6000); }
     } else { not_.textContent = ""; }
-    if (!$("ekleBtn")) { $("navSol").innerHTML = `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>`; $("ekleBtn").onclick = () => ilacFormu(null); }
+    if (!$("ekleBtn") && tamYetki()) { $("navSol").innerHTML = `<button class="cubuk-btn yuvarlak cam cam-bas" id="ekleBtn" aria-label="İlaç Ekle">${sem("arti")}</button>`; $("ekleBtn").onclick = () => ilacFormu(null); }
   }
   if (!uc || !depoBul(aktifDepo)) { if (uc) uc.guncelle([], null); return; }
   const icerik = depodakiler(aktifDepo);

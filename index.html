@@ -359,6 +359,9 @@ html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
 .temalar i{display:block;width:52px;height:52px;border-radius:16px;position:relative;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.1)}
 .temalar button.secili i::after{content:"";position:absolute;inset:-5px;border-radius:20px;border:2.5px solid var(--label)}
 .temalar button.secili{color:var(--label);font-weight:600}
+.don-not{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:24px;background:color-mix(in srgb,var(--bg) 70%,transparent);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+.don-not.gizli{display:none}
+.don-not .kutu{max-width:340px;text-align:center;display:flex;flex-direction:column;gap:10px;padding:28px;border-radius:24px;background:var(--cell)}
 </style>
 </head>
 <body>
@@ -419,6 +422,7 @@ html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
     <section id="s-gecmis" class="gizli"></section>
     <section id="s-ayar" class="gizli"></section>
   </main>
+  <div class="don-not gizli" id="donNot"><div class="kutu"><p class="t-title3">Bu telefon donduruldu</p><p class="ikinci">Yönetici bu telefonun depoya erişimini geçici olarak kapattı. Açılınca uygulama kendiliğinden geri gelir.</p></div></div>
   <div class="ana-ust" id="depoSecici"></div>
   <div class="ana-not" id="anaNot"></div>
   <nav class="alt-cubuk" aria-label="Bölümler"><div class="ic cam">
@@ -432,6 +436,6 @@ html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
 <div class="karartma" id="karartma"></div>
 <div class="sayfa-levha" id="levha" role="dialog" aria-modal="true"></div>
 
-<script type="module" src="app.js?v=1.5.0"></script>
+<script type="module" src="app.js?v=1.6.0"></script>
 </body>
 </html>
