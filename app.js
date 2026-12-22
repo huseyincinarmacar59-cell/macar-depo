@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.6.0";
+const SURUM = "1.6.1";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -774,9 +774,12 @@ function sifreDegistir() {
 function yedekIndir() {
   const temiz = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v && typeof v === "object" && typeof v.toDate === "function") ? v.toDate().toISOString() : v));
   const veri = { program: "macar-depo", surum: SURUM, tarih: new Date().toISOString(), depolar: temiz(depolar), ilaclar: temiz(ilaclar), hareketler: temiz(hareketler) };
+  const ad = "macar-depo-yedek-" + new Date().toISOString().slice(0, 10) + ".json";
+  const metin = JSON.stringify(veri, null, 1);
+  if (window.MacarAndroid && MacarAndroid.kaydet) { MacarAndroid.kaydet(ad, metin); return; }
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(veri, null, 1)], { type: "application/json" }));
-  a.download = "macar-depo-yedek-" + new Date().toISOString().slice(0, 10) + ".json";
+  a.href = URL.createObjectURL(new Blob([metin], { type: "application/json" }));
+  a.download = ad;
   document.body.appendChild(a); a.click(); a.remove();
 }
 
