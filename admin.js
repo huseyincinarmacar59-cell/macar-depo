@@ -1,4 +1,4 @@
-/* Macar Depo — Yönetim paneli
+/* Deppo — Yönetim paneli
    Telefon uygulamasıyla aynı Firebase verisini kullanır. Ayrı bir yönetici şifresiyle girilir.
    Yönetici her şeyi görür ve düzeltir; hiçbir hareket kaydı silinmez, düzeltmeler yeni kayıt olarak eklenir. */
 import {
@@ -18,6 +18,13 @@ const firebaseConfig = {
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
 const db = initializeFirestore(fb, {});
+/* Deppo: dükkan verisi dukkanlar/<kod>/ altında. Patron (Google ile giren sahip) ?dukkan=<kod> ile her dükkanı şifresiz açar. */
+const PATRON = "huseyincinarmacar59@gmail.com";
+let P = "", dukkanKod = null, dukkanBilgi = null, patronMu = false;
+const K = (c) => collection(db, P + c);
+const D = (c, ...id) => doc(db, P + c, ...id);
+const kodTemiz = (s) => String(s || "").toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" }[c])).replace(/[^a-z0-9-]/g, "");
+function dukkanaGec(kod) { dukkanKod = kod; P = kod ? "dukkanlar/" + kod + "/" : ""; }
 
 const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar", duzeltme: "Düzeltme", geriAl: "Geri alma" };
 const YETKI = [["bakis", "Sadece bakar"], ["hareket", "Giriş-çıkış"], ["sayim", "Giriş-çıkış ve sayım"], ["tam", "Tam yetki"]];
@@ -100,96 +107,109 @@ const kim = () => `${ben.ad} (yönetici)`;
 const geriAlinanlar = () => new Set(hareketler.filter((h) => h.tur === "geriAl" && h.ref).map((h) => h.ref));
 
 /* ---------------- giriş ---------------- */
-let yonetimKurulu = true;
 onAuthStateChanged(auth, async (k) => {
   if (!k) { try { await signInAnonymously(auth); } catch (e) { girisGoster("İnternet bağlantısı gerekiyor."); } return; }
+  const istenen = kodTemiz(new URLSearchParams(location.search).get("dukkan"));
+  // Patron: Google hesabıyla girmiş sahip, şifresiz
+  if (k.email === PATRON && k.emailVerified) {
+    if (!istenen) { location.href = "patron.html"; return; }
+    patronMu = true; dukkanaGec(istenen);
+    ben = { uid: k.uid, ad: "macar" }; paneliAc(); return;
+  }
+  // Dükkan yöneticisi: bu bilgisayar daha önce girdiyse
+  const kod = istenen || ls("ma_dukkan_" + k.uid);
   try {
-    const y = await getDoc(doc(db, "yoneticiler", k.uid));
-    if (y.exists()) { ben = { uid: k.uid, ad: y.data().ad }; paneliAc(); return; }
+    let bul = kod;
+    if (!bul) { const kk = await getDoc(doc(db, "kullanicilar", k.uid)); if (kk.exists()) bul = kk.data().dukkan; }
+    if (bul) {
+      dukkanaGec(bul);
+      const y = await getDoc(D("yoneticiler", k.uid));
+      if (y.exists()) { ls("ma_dukkan_" + k.uid, bul); ben = { uid: k.uid, ad: y.data().ad }; paneliAc(); return; }
+      dukkanaGec(null);
+    }
+  } catch (e) { dukkanaGec(null); }
+  // Eski düzen: taşınmamış Macar Tarım yöneticisi
+  try {
+    const t = await getDoc(doc(db, "durum", "tasindi"));
+    if (!t.exists()) {
+      const y = await getDoc(doc(db, "yoneticiler", k.uid));
+      if (y.exists()) { dukkanaGec(null); ben = { uid: k.uid, ad: y.data().ad }; paneliAc(); return; }
+    }
   } catch (e) {}
-  try { yonetimKurulu = (await getDoc(doc(db, "durum", "yonetim"))).exists(); } catch (e) { yonetimKurulu = true; }
+  if (istenen) $("gKod").value = istenen;
   girisGoster();
 });
 function ekran(ad) { for (const e of ["eYukleniyor", "eGiris", "ePanel"]) $(e).classList.toggle("gizli", e !== ad); }
 function girisGoster(hata) {
   ekran("eGiris");
-  const ilk = !yonetimKurulu;
-  $("gBaslik").textContent = ilk ? "Yönetim Panelini Kur" : "Yönetici Girişi";
-  $("gAc").textContent = ilk
-    ? "İlk kurulum: dükkan şifresini gir ve yalnızca senin bileceğin bir yönetici şifresi belirle. Çalışanlar dükkan şifresini bilse de bu panele giremez."
-    : "Yönetici şifresiyle gir. Bu bilgisayar bir kere girince hatırlanır.";
-  $("gDukkanAlan").classList.toggle("gizli", !ilk);
-  $("gSifre2Alan").classList.toggle("gizli", !ilk);
-  $("gSifreEt").textContent = ilk ? "Yeni yönetici şifresi (en az 8 karakter)" : "Yönetici şifresi";
-  $("gBtn").textContent = ilk ? "Kur ve Gir" : "Giriş Yap";
+  $("gBaslik").textContent = "Yönetici Girişi";
+  $("gAc").textContent = "Dükkan kodu ve yönetici şifresiyle gir. Bu bilgisayar bir kere girince hatırlanır.";
+  $("gKod").value = $("gKod").value || ls("ma_kod") || "";
   $("gAd").value = $("gAd").value || ls("ma_ad") || "";
   $("gHata").textContent = hata || "";
 }
 $("gBtn").addEventListener("click", girisYap);
-["gAd", "gDukkan", "gSifre", "gSifre2"].forEach((id) => $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") girisYap(); }));
+["gKod", "gAd", "gSifre"].forEach((id) => $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") girisYap(); }));
 async function girisYap() {
-  const ad = $("gAd").value.trim(), sifre = $("gSifre").value, h = $("gHata"), k = auth.currentUser;
+  const kod = kodTemiz($("gKod").value), ad = $("gAd").value.trim(), sifre = $("gSifre").value, h = $("gHata"), k = auth.currentUser;
+  if (!kod) { h.textContent = "Dükkan kodunu yaz."; return; }
   if (!ad) { h.textContent = "Adını yaz."; return; }
   if (!sifre) { h.textContent = "Yönetici şifresini yaz."; return; }
   if (!k) { h.textContent = "İnternet bağlantısı gerekiyor."; return; }
   const btn = $("gBtn"), eski = btn.textContent; btn.disabled = true; btn.textContent = "Bekle…"; h.textContent = "";
   try {
-    const anahtar = await yoneticiOzet(sifre);
-    if (!yonetimKurulu) {
-      if (sifre.length < 8) throw new Error("Yönetici şifresi en az 8 karakter olmalı.");
-      if (sifre !== $("gSifre2").value) throw new Error("İki yönetici şifresi aynı değil.");
-      const dukkan = $("gDukkan").value;
-      if (!dukkan) throw new Error("Dükkan şifresini yaz.");
-      // 1) dükkan şifresiyle depoya katıl (kurulumu yapabilmek için), 2) yönetici şifresini yaz, 3) yönetici ol
-      try { await setDoc(doc(db, "uyeler", k.uid), { ad, anahtar: await dukkanOzet(dukkan), zaman: serverTimestamp(), cihaz: "Yönetim paneli" }); }
-      catch (e) { throw new Error(String(e.code).includes("permission") ? "Dükkan şifresi yanlış." : hataYaz(e)); }
-      await setDoc(doc(db, "gizli", "admin"), { ozet: anahtar });
-      await setDoc(doc(db, "yoneticiler", k.uid), { ad, anahtar, zaman: serverTimestamp() });
-      await setDoc(doc(db, "durum", "yonetim"), { kuruldu: true, zaman: serverTimestamp(), kuran: ad });
-      try { await deleteDoc(doc(db, "uyeler", k.uid)); } catch (e) {}
-    } else {
-      try { await setDoc(doc(db, "yoneticiler", k.uid), { ad, anahtar, zaman: serverTimestamp() }); }
-      catch (e) { throw new Error(String(e.code).includes("permission") ? "Yönetici şifresi yanlış." : hataYaz(e)); }
-    }
-    ls("ma_ad", ad);
+    const d = await getDoc(doc(db, "dukkanlar", kod));
+    if (!d.exists()) throw new Error("Bu kodla bir dükkan yok.");
+    dukkanaGec(kod);
+    try { await setDoc(D("yoneticiler", k.uid), { ad, anahtar: await yoneticiOzet(sifre), zaman: serverTimestamp() }); }
+    catch (e) { dukkanaGec(null); throw new Error(String(e.code).includes("permission") ? "Yönetici şifresi yanlış." : hataYaz(e)); }
+    try { await setDoc(doc(db, "kullanicilar", k.uid), { dukkan: kod, zaman: serverTimestamp() }); } catch (e) {}
+    ls("ma_ad", ad); ls("ma_kod", kod); ls("ma_dukkan_" + k.uid, kod);
     ben = { uid: k.uid, ad };
-    $("gSifre").value = $("gSifre2").value = $("gDukkan").value = "";
+    $("gSifre").value = "";
     paneliAc();
   } catch (e) {
     h.textContent = e.message || "Olmadı.";
-    if (!yonetimKurulu && /permission/.test(String(e.code))) yonetimKurulu = true;
   } finally { btn.disabled = false; btn.textContent = eski; }
 }
 function cikis(not) {
   dinleyiciler.splice(0).forEach((d) => { try { d(); } catch (e) {} });
-  ben = null; acik = false; yonetimKurulu = true; girisGoster(not);
+  if (ben && !patronMu) ls("ma_dukkan_" + ben.uid, null);
+  ben = null; acik = false; girisGoster(not);
 }
 
 /* ---------------- canlı veri ---------------- */
 let acik = false;
 function paneliAc() {
   ekran("ePanel");
-  $("kimim").textContent = ben.ad + " · yönetici";
+  $("kimim").textContent = patronMu ? "macar · Deppo sahibi" : ben.ad + " · yönetici";
   if (acik) return; acik = true;
+  if (dukkanKod) dinleyiciler.push(onSnapshot(doc(db, "dukkanlar", dukkanKod), (s) => {
+    dukkanBilgi = s.exists() ? s.data() : null;
+    const ad = (dukkanBilgi && dukkanBilgi.ad) || dukkanKod;
+    $("markaAd").textContent = ad; document.title = ad + " · Deppo Yönetim";
+    $("patronDon").classList.toggle("gizli", !patronMu);
+  }, () => {}));
+  else { $("markaAd").textContent = "Macar Tarım"; }
   const hata = (e) => { if (String(e && e.code).includes("permission")) cikis("Yönetici yetkisi kaldırılmış. Tekrar gir."); };
-  dinleyiciler.push(onSnapshot(doc(db, "yoneticiler", ben.uid), (s) => { if (!s.metadata.fromCache && !s.exists()) cikis("Bu bilgisayarın yönetici girişi kapatıldı."); }, () => {}));
-  dinleyiciler.push(onSnapshot(collection(db, "depolar"), (s) => {
+  if (!patronMu) dinleyiciler.push(onSnapshot(D("yoneticiler", ben.uid), (s) => { if (!s.metadata.fromCache && !s.exists()) cikis("Bu bilgisayarın yönetici girişi kapatıldı."); }, () => {}));
+  dinleyiciler.push(onSnapshot(K("depolar"), (s) => {
     depolar = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.sira || 0) - (b.sira || 0) || String(a.ad).localeCompare(String(b.ad), "tr-TR"));
     ciz();
   }, hata));
-  dinleyiciler.push(onSnapshot(collection(db, "ilaclar"), (s) => {
+  dinleyiciler.push(onSnapshot(K("ilaclar"), (s) => {
     ilaclar = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.ad).localeCompare(String(b.ad), "tr-TR"));
     ciz();
   }, hata));
   hareketDinle();
-  dinleyiciler.push(onSnapshot(collection(db, "uyeler"), (s) => { uyeler = s.docs.map((d) => ({ uid: d.id, ...d.data() })); if (["telefonlar", "ozet"].includes(bolum)) ciz(); }, hata));
-  dinleyiciler.push(onSnapshot(collection(db, "yoneticiler"), (s) => { yoneticiler = s.docs.map((d) => ({ uid: d.id, ...d.data() })); if (bolum === "ayar") ciz(); }, () => {}));
+  dinleyiciler.push(onSnapshot(K("uyeler"), (s) => { uyeler = s.docs.map((d) => ({ uid: d.id, ...d.data() })); if (["telefonlar", "ozet"].includes(bolum)) ciz(); }, hata));
+  dinleyiciler.push(onSnapshot(K("yoneticiler"), (s) => { yoneticiler = s.docs.map((d) => ({ uid: d.id, ...d.data() })); if (bolum === "ayar") ciz(); }, () => {}));
   bolumAc(location.hash.slice(1) || "ozet");
 }
 let hareketKapat = null;
 function hareketDinle() {
   if (hareketKapat) { hareketKapat(); const i = dinleyiciler.indexOf(hareketKapat); if (i >= 0) dinleyiciler.splice(i, 1); }
-  hareketKapat = onSnapshot(query(collection(db, "hareketler"), orderBy("zaman", "desc"), limit(hareketSiniri)), (s) => {
+  hareketKapat = onSnapshot(query(K("hareketler"), orderBy("zaman", "desc"), limit(hareketSiniri)), (s) => {
     hareketler = s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     ciz();
   }, () => {});
@@ -232,12 +252,12 @@ const ust = (baslik, ac, sag = "") => `<div class="ust"><div><h1>${baslik}</h1>$
 function duzeltmeEkle(b, i, d, yeni, not) {
   const once = depoStok(i, d);
   if (yeni === once) return false;
-  b.set(doc(collection(db, "hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "duzeltme", miktar: Math.abs(yeni - once), onceki: once, sonraki: yeni, depoId: d, depoAd: depoAd(d), kim: kim(), uid: ben.uid, not: not || "yönetim paneli", zaman: serverTimestamp() });
+  b.set(doc(K("hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "duzeltme", miktar: Math.abs(yeni - once), onceki: once, sonraki: yeni, depoId: d, depoAd: depoAd(d), kim: kim(), uid: ben.uid, not: not || "yönetim paneli", zaman: serverTimestamp() });
   return true;
 }
 function stokYaz(b, i, degisim) {
   // degisim: { depoId: yeniDeger }
-  const ref = doc(db, "ilaclar", i.id);
+  const ref = D("ilaclar", i.id);
   const s = stoklarTam(i);
   for (const [d, v] of Object.entries(degisim)) s[d] = v;
   const toplam = Object.values(s).reduce((a, x) => a + Number(x || 0), 0);
@@ -267,7 +287,7 @@ async function geriAl(h) {
   if (!ok) return;
   const b = writeBatch(db), yeni = {};
   for (const [dd, v] of Object.entries(degisim)) yeni[dd] = depoStok(i, dd) + v;
-  b.set(doc(collection(db, "hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "geriAl", ref: h.id, refTur: h.tur, miktar: m, onceki: depoStok(i, d), sonraki: yeni[d], depoId: d, depoAd: depoAd(d), hedefId: h.hedefId || null, degisim, kim: kim(), uid: ben.uid, zaman: serverTimestamp() });
+  b.set(doc(K("hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "geriAl", ref: h.id, refTur: h.tur, miktar: m, onceki: depoStok(i, d), sonraki: yeni[d], depoId: d, depoAd: depoAd(d), hedefId: h.hedefId || null, degisim, kim: kim(), uid: ben.uid, zaman: serverTimestamp() });
   stokYaz(b, i, yeni);
   try { await b.commit(); bildir("Geri alındı."); } catch (e) { bildir(hataYaz(e), true); }
 }
@@ -364,7 +384,7 @@ function stokCiz() {
       else {
         const v = g.value.trim() === "" ? 0 : sayiOku(g.value);
         if (!isFinite(v) || v < 0) { bildir("Geçerli bir sayı yaz.", true); g.value = ilk; return; }
-        try { await updateDoc(doc(db, "ilaclar", i.id), { [g.dataset.alan]: v, guncel: serverTimestamp() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
+        try { await updateDoc(D("ilaclar", i.id), { [g.dataset.alan]: v, guncel: serverTimestamp() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
       }
       setTimeout(ciz, 0);
     });
@@ -391,12 +411,12 @@ async function ilacPenceresi(i) {
   const veri = { ad, kategori, birim, altSinir: sayiOku(sinir) > 0 ? sayiOku(sinir) : 0, fiyat: sayiOku(fiyat) > 0 ? sayiOku(fiyat) : 0, guncel: serverTimestamp() };
   try {
     if (yeni) {
-      const ref = doc(collection(db, "ilaclar")), stok = sayiOku(stokS) > 0 ? sayiOku(stokS) : 0, b = writeBatch(db);
+      const ref = doc(K("ilaclar")), stok = sayiOku(stokS) > 0 ? sayiOku(stokS) : 0, b = writeBatch(db);
       const stoklar = {}; if (dId) stoklar[dId] = stok;
       b.set(ref, { ...veri, stok, stoklar, olusturan: kim(), zaman: serverTimestamp() });
-      if (stok > 0 && dId) b.set(doc(collection(db, "hareketler")), { ilacId: ref.id, ilacAd: ad, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: dId, depoAd: depoAd(dId), kim: kim(), uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
+      if (stok > 0 && dId) b.set(doc(K("hareketler")), { ilacId: ref.id, ilacAd: ad, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: dId, depoAd: depoAd(dId), kim: kim(), uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
       await b.commit(); bildir(`${ad} eklendi.`);
-    } else { await updateDoc(doc(db, "ilaclar", i.id), veri); bildir("Kaydedildi."); }
+    } else { await updateDoc(D("ilaclar", i.id), veri); bildir("Kaydedildi."); }
   } catch (e) { bildir(hataYaz(e), true); }
 }
 async function topluIslem(ne) {
@@ -408,12 +428,12 @@ async function topluIslem(ne) {
       const katlar = [...new Set(ilaclar.map((x) => x.kategori).filter(Boolean))];
       const v = await pencere({ baslik: `${secili.length} ilacın kategorisi`, alanlar: [{ et: "Yeni kategori", deger: "", liste: katlar, gerekli: true }], tamam: "Değiştir" });
       if (!v) return;
-      await partiYaz(secili.map((i) => (b) => b.update(doc(db, "ilaclar", i.id), { kategori: v[0].trim(), guncel: serverTimestamp() })));
+      await partiYaz(secili.map((i) => (b) => b.update(D("ilaclar", i.id), { kategori: v[0].trim(), guncel: serverTimestamp() })));
       bildir("Kategori değişti.");
     } else if (ne === "sinir") {
       const v = await pencere({ baslik: `${secili.length} ilacın uyarı sınırı`, alanlar: [{ et: "Uyarı sınırı (0 = uyarı yok)", deger: "", gerekli: true }], tamam: "Ayarla" });
       if (!v) return; const s = sayiOku(v[0]); if (!isFinite(s) || s < 0) return bildir("Geçerli bir sayı yaz.", true);
-      await partiYaz(secili.map((i) => (b) => b.update(doc(db, "ilaclar", i.id), { altSinir: s, guncel: serverTimestamp() })));
+      await partiYaz(secili.map((i) => (b) => b.update(D("ilaclar", i.id), { altSinir: s, guncel: serverTimestamp() })));
       bildir("Uyarı sınırı ayarlandı.");
     } else if (ne === "tasi") {
       if (depolar.length < 2) return bildir("Taşımak için en az iki depo gerekli.", true);
@@ -423,7 +443,7 @@ async function topluIslem(ne) {
       const tasinacak = secili.filter((i) => depoStok(i, a) > 0);
       await partiYaz(tasinacak.flatMap((i) => {
         const m = depoStok(i, a);
-        return [(b) => b.set(doc(collection(db, "hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "aktar", miktar: m, onceki: m, sonraki: 0, depoId: a, depoAd: depoAd(a), hedefId: h, hedefAd: depoAd(h), hedefOnceki: depoStok(i, h), kim: kim(), uid: ben.uid, zaman: serverTimestamp() }),
+        return [(b) => b.set(doc(K("hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "aktar", miktar: m, onceki: m, sonraki: 0, depoId: a, depoAd: depoAd(a), hedefId: h, hedefAd: depoAd(h), hedefOnceki: depoStok(i, h), kim: kim(), uid: ben.uid, zaman: serverTimestamp() }),
           (b) => stokYaz(b, i, { [a]: 0, [h]: depoStok(i, h) + m })];
       }));
       bildir(`${tasinacak.length} ilaç ${depoAd(h)} deposuna taşındı.`);
@@ -431,7 +451,7 @@ async function topluIslem(ne) {
       const stoklu = secili.filter((i) => toplamStok(i) > 0).length;
       const v = await pencere({ baslik: `${secili.length} ilaç silinsin mi?`, metin: `${stoklu ? `<b>${stoklu} tanesinin stoğu var.</b> ` : ""}İlaçlar listeden kalkar; geçmişteki hareket kayıtları silinmez. Onaylamak için <b>SİL</b> yaz.`, alanlar: [{ et: "Onay", deger: "" }], tamam: "Sil", tehlike: true });
       if (!v) return; if (v[0].trim().toLocaleUpperCase("tr-TR") !== "SİL") return bildir("Onay yazılmadı, silinmedi.", true);
-      await partiYaz(secili.map((i) => (b) => b.delete(doc(db, "ilaclar", i.id))));
+      await partiYaz(secili.map((i) => (b) => b.delete(D("ilaclar", i.id))));
       secim.clear(); bildir(`${secili.length} ilaç silindi.`);
     }
   } catch (e) { bildir(hataYaz(e), true); }
@@ -501,7 +521,7 @@ function azalanCiz() {
     const X = await xlsx();
     const ws = X.utils.json_to_sheet(satirlar.map(({ i, d }) => ({ "İlaç": i.ad, "Kategori": i.kategori || "", "Depo": duzAd(d.ad), "Kalan": depoStok(i, d.id), "Birim": i.birim || "", "Uyarı sınırı": Number(i.altSinir || 0), "Bütün depolarda": toplamStok(i) })));
     const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Siparis");
-    X.writeFile(wb, `Macar Depo Siparis ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    X.writeFile(wb, `Deppo Siparis ${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 }
 
@@ -551,31 +571,31 @@ function depolarCiz() {
     const v = await pencere({ baslik: "Yeni depo", alanlar: [{ et: "Deponun adı", gerekli: true }], tamam: "Ekle" });
     if (!v) return; const ad = v[0].trim();
     if (depolar.some((d) => sade(d.ad) === sade(ad))) return bildir("Bu adla bir depo var.", true);
-    const ref = doc(collection(db, "depolar")), b = writeBatch(db);
+    const ref = doc(K("depolar")), b = writeBatch(db);
     b.set(ref, { ad, sira: depolar.reduce((a, d) => Math.max(a, d.sira || 0), 0) + 1, olusturan: kim(), zaman: serverTimestamp() });
-    if (!depolar.length) for (const i of ilaclar) if (!i.stoklar || typeof i.stoklar !== "object") b.update(doc(db, "ilaclar", i.id), { stoklar: { [ref.id]: Number(i.stok || 0) } });
+    if (!depolar.length) for (const i of ilaclar) if (!i.stoklar || typeof i.stoklar !== "object") b.update(D("ilaclar", i.id), { stoklar: { [ref.id]: Number(i.stok || 0) } });
     try { await b.commit(); bildir(`${ad} eklendi.`); } catch (e) { bildir(hataYaz(e), true); }
   };
   const tasi = async (n, yon) => {
     const a = depolar[n], b2 = depolar[n + yon]; if (!a || !b2) return;
     const b = writeBatch(db);
     // sıra numaralarını yeniden düz yaz, sonra ikisini değiştir
-    depolar.forEach((d, k) => { const s = k === n ? n + yon + 1 : k === n + yon ? n + 1 : k + 1; if (d.sira !== s) b.update(doc(db, "depolar", d.id), { sira: s }); });
+    depolar.forEach((d, k) => { const s = k === n ? n + yon + 1 : k === n + yon ? n + 1 : k + 1; if (d.sira !== s) b.update(D("depolar", d.id), { sira: s }); });
     try { await b.commit(); } catch (e) { bildir(hataYaz(e), true); }
   };
   document.querySelectorAll("[data-yukari]").forEach((x) => x.onclick = () => tasi(Number(x.dataset.yukari), -1));
   document.querySelectorAll("[data-asagi]").forEach((x) => x.onclick = () => tasi(Number(x.dataset.asagi), 1));
   document.querySelectorAll("[data-adla]").forEach((x) => x.onclick = async () => {
     const d = depoBul(x.dataset.adla); const v = await pencere({ baslik: "Depo adı", alanlar: [{ et: "Yeni ad", deger: d.ad, gerekli: true }], tamam: "Kaydet" });
-    if (!v) return; try { await updateDoc(doc(db, "depolar", d.id), { ad: v[0].trim() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
+    if (!v) return; try { await updateDoc(D("depolar", d.id), { ad: v[0].trim() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
   });
   document.querySelectorAll("[data-dsil]").forEach((x) => x.onclick = async () => {
     const d = depoBul(x.dataset.dsil), dolu = ilaclar.filter((i) => depoStok(i, d.id) !== 0);
     if (dolu.length) return pencere({ baslik: "Depo silinemez", metin: `${esc(duzAd(d.ad))} içinde ${dolu.length} ilacın stoğu var. Önce Stok Tablosu'nda seçip “Depolar arası taşı” ile boşalt.`, iptal: null });
     if (!(await pencere({ baslik: `${duzAd(d.ad)} silinsin mi?`, metin: "Depo boş. Geçmişteki hareket kayıtları kalır.", tamam: "Sil", tehlike: true }))) return;
     try {
-      const b = writeBatch(db); b.delete(doc(db, "depolar", d.id));
-      ilaclar.forEach((i) => { if (i.stoklar && d.id in i.stoklar) { const s = { ...i.stoklar }; delete s[d.id]; b.update(doc(db, "ilaclar", i.id), { stoklar: s }); } });
+      const b = writeBatch(db); b.delete(D("depolar", d.id));
+      ilaclar.forEach((i) => { if (i.stoklar && d.id in i.stoklar) { const s = { ...i.stoklar }; delete s[d.id]; b.update(D("ilaclar", i.id), { stoklar: s }); } });
       await b.commit(); bildir("Depo silindi.");
     } catch (e) { bildir(hataYaz(e), true); }
   });
@@ -598,26 +618,26 @@ function telefonlarCiz() {
       <div class="satir"><div class="metin"><b>Dondurma</b><span>Telefon depodan çıkmaz ama hiçbir şey göremez ve yapamaz. Dondurma kalkınca kendiliğinden geri gelir.</span></div></div>
     </div></div>`;
   document.querySelectorAll("[data-yetki]").forEach((s) => s.onchange = async () => {
-    try { await updateDoc(doc(db, "uyeler", s.dataset.yetki), { yetki: s.value }); bildir("Yetki değişti."); } catch (e) { bildir(hataYaz(e), true); }
+    try { await updateDoc(D("uyeler", s.dataset.yetki), { yetki: s.value }); bildir("Yetki değişti."); } catch (e) { bildir(hataYaz(e), true); }
   });
   document.querySelectorAll("[data-dondur]").forEach((b) => b.onclick = async () => {
     const u = uyeler.find((x) => x.uid === b.dataset.dondur);
-    try { await updateDoc(doc(db, "uyeler", u.uid), { dondur: !u.dondur }); bildir(u.dondur ? `${u.ad} açıldı.` : `${u.ad} donduruldu.`); } catch (e) { bildir(hataYaz(e), true); }
+    try { await updateDoc(D("uyeler", u.uid), { dondur: !u.dondur }); bildir(u.dondur ? `${u.ad} açıldı.` : `${u.ad} donduruldu.`); } catch (e) { bildir(hataYaz(e), true); }
   });
   document.querySelectorAll("[data-uad]").forEach((b) => b.onclick = async () => {
     const u = uyeler.find((x) => x.uid === b.dataset.uad);
     const v = await pencere({ baslik: "Telefonun adı", metin: "Hareketlerde bu ad görünür.", alanlar: [{ et: "Ad", deger: u.ad, gerekli: true }], tamam: "Kaydet" });
-    if (!v) return; try { await updateDoc(doc(db, "uyeler", u.uid), { ad: v[0].trim() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
+    if (!v) return; try { await updateDoc(D("uyeler", u.uid), { ad: v[0].trim() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
   });
   document.querySelectorAll("[data-ucikar]").forEach((b) => b.onclick = async () => {
     const u = uyeler.find((x) => x.uid === b.dataset.ucikar);
     if (!(await pencere({ baslik: `${u.ad} çıkarılsın mı?`, metin: "Bu telefon depodan çıkar. Tekrar katılmak için dükkan şifresi gerekir.", tamam: "Çıkar", tehlike: true }))) return;
-    try { await deleteDoc(doc(db, "uyeler", u.uid)); bildir("Çıkarıldı."); } catch (e) { bildir(hataYaz(e), true); }
+    try { await deleteDoc(D("uyeler", u.uid)); bildir("Çıkarıldı."); } catch (e) { bildir(hataYaz(e), true); }
   });
   if ($("hepsiCikar")) $("hepsiCikar").onclick = async () => {
     const v = await pencere({ baslik: "Bütün telefonlar çıkarılsın mı?", metin: `${liste.length} telefon depodan çıkar. Hepsi dükkan şifresiyle yeniden katılmak zorunda kalır. Şifreyi de değiştirmek istersen önce Ayarlar'dan değiştir. Onaylamak için <b>ÇIKAR</b> yaz.`, alanlar: [{ et: "Onay" }], tamam: "Hepsini Çıkar", tehlike: true });
     if (!v || v[0].trim().toLocaleUpperCase("tr-TR") !== "ÇIKAR") return v && bildir("Onay yazılmadı.", true);
-    try { await partiYaz(liste.map((u) => (b) => b.delete(doc(db, "uyeler", u.uid)))); bildir("Bütün telefonlar çıkarıldı."); } catch (e) { bildir(hataYaz(e), true); }
+    try { await partiYaz(liste.map((u) => (b) => b.delete(D("uyeler", u.uid)))); bildir("Bütün telefonlar çıkarıldı."); } catch (e) { bildir(hataYaz(e), true); }
   };
 }
 
@@ -642,7 +662,7 @@ async function excelIndir({ hareketListe, sadece } = {}) {
     "Depo": h.depoAd || depoAd(h.depoId), "Hedef depo": h.hedefAd || "", "Önce": h.onceki ?? "", "Sonra": h.sonraki ?? "", "Kim": h.kim || "", "Not": h.not || ""
   })), { cellDates: true }), "Hareketler");
   if (sadece !== "hareket") X.utils.book_append_sheet(wb, X.utils.json_to_sheet(uyeler.map((u) => ({ "Ad": u.ad, "Cihaz": u.cihaz || "", "Yetki": (YETKI.find((y) => y[0] === (u.yetki || "tam")) || [])[1], "Donduruldu": u.dondur ? "Evet" : "", "Katıldı": tarihOf(u.zaman) || "" }))), "Telefonlar");
-  X.writeFile(wb, `Macar Depo ${sadece === "hareket" ? "Hareketler" : "Rapor"} ${new Date().toISOString().slice(0, 10)}.xlsx`);
+  X.writeFile(wb, `Deppo ${sadece === "hareket" ? "Hareketler" : "Rapor"} ${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 function aktarCiz() {
   $("icerik").innerHTML = ust("Excel ve Yedek", "") + `
@@ -666,7 +686,7 @@ function aktarCiz() {
   $("xSablon").onclick = async () => {
     const X = await xlsx(), wb = X.utils.book_new();
     const ornek = [BASLIKLAR, ["Örnek İlaç", "Ot İlaçları", "Litre", depolar[0] ? duzAd(depolar[0].ad) : "Depo adı", 10, 3, 250]];
-    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(ornek), "Ilaclar"); X.writeFile(wb, "Macar Depo Yukleme Sablonu.xlsx");
+    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(ornek), "Ilaclar"); X.writeFile(wb, "Deppo Yukleme Sablonu.xlsx");
   };
   $("xDosya").onchange = (e) => e.target.files[0] && excelOku(e.target.files[0]);
   $("yIndir").onclick = () => {
@@ -674,7 +694,7 @@ function aktarCiz() {
     const veri = { uygulama: "Macar Depo", surum: 2, tarih: new Date().toISOString(), depolar: temiz(depolar), ilaclar: temiz(ilaclar), hareketler: temiz(hareketler), telefonlar: temiz(uyeler) };
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(veri, null, 1)], { type: "application/json" }));
-    a.download = `Macar Depo Yedek ${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    a.download = `Deppo Yedek ${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   };
   $("yDosya").onchange = (e) => e.target.files[0] && yedekYukle(e.target.files[0]);
 }
@@ -720,14 +740,14 @@ async function excelOku(dosya) {
           const s = stoklarTam(i); s[p.depo] = p.stok; deg.stoklar = s; deg.stok = Object.values(s).reduce((a, x) => a + Number(x || 0), 0);
           i.stoklar = s; // aynı dosyada aynı ilaç tekrar gelirse önceki satırın üstüne yazsın
           const kayit = { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "duzeltme", miktar: Math.abs(p.stok - once), onceki: once, sonraki: p.stok, depoId: p.depo, depoAd: depoAd(p.depo), kim: kim(), uid: ben.uid, not: "Excel'den yükleme", zaman: serverTimestamp() };
-          islemler.push((b) => b.set(doc(collection(db, "hareketler")), kayit));
+          islemler.push((b) => b.set(doc(K("hareketler")), kayit));
         }
-        islemler.push((b) => b.update(doc(db, "ilaclar", i.id), deg));
+        islemler.push((b) => b.update(D("ilaclar", i.id), deg));
       } else {
-        const ref = doc(collection(db, "ilaclar")), stok = p.stok || 0, stoklar = {};
+        const ref = doc(K("ilaclar")), stok = p.stok || 0, stoklar = {};
         if (p.depo) stoklar[p.depo] = stok;
         islemler.push((b) => b.set(ref, { ad: p.ad, kategori: p.kategori || "Diğer", birim: p.birim || "Adet", stok, stoklar, altSinir: isFinite(p.sinir) ? p.sinir : 0, fiyat: isFinite(p.fiyat) ? p.fiyat : 0, olusturan: kim(), zaman: serverTimestamp(), guncel: serverTimestamp() }));
-        if (stok > 0) islemler.push((b) => b.set(doc(collection(db, "hareketler")), { ilacId: ref.id, ilacAd: p.ad, birim: p.birim || "Adet", tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: p.depo, depoAd: depoAd(p.depo), kim: kim(), uid: ben.uid, not: "Excel'den yükleme", zaman: serverTimestamp() }));
+        if (stok > 0) islemler.push((b) => b.set(doc(K("hareketler")), { ilacId: ref.id, ilacAd: p.ad, birim: p.birim || "Adet", tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: p.depo, depoAd: depoAd(p.depo), kim: kim(), uid: ben.uid, not: "Excel'den yükleme", zaman: serverTimestamp() }));
       }
     }
     try { await partiYaz(islemler); bildir(`${plan.length} satır işlendi.`); $("xOnizleme").innerHTML = ""; }
@@ -737,7 +757,7 @@ async function excelOku(dosya) {
 async function yedekYukle(dosya) {
   let v;
   try { v = JSON.parse(await dosya.text()); } catch (e) { return bildir("Yedek dosyası okunamadı.", true); }
-  if (!Array.isArray(v.ilaclar) || !Array.isArray(v.depolar)) return bildir("Bu bir Macar Depo yedeği değil.", true);
+  if (!Array.isArray(v.ilaclar) || !Array.isArray(v.depolar)) return bildir("Bu bir Deppo yedeği değil.", true);
   const varH = new Set(hareketler.map((h) => h.id));
   const eksikH = (v.hareketler || []).filter((h) => h.id && !varH.has(h.id));
   const ok = await pencere({ baslik: "Yedekten geri yükle", metin: `Yedek tarihi: <b>${esc(v.tarih ? new Date(v.tarih).toLocaleString("tr-TR") : "bilinmiyor")}</b><br>${v.depolar.length} depo ve ${v.ilaclar.length} ilaç şu anki hallerinin üstüne yazılacak, ${eksikH.length} eksik hareket kaydı eklenecek. Yedekte olmayan şu anki ilaçlar silinmez. Onaylamak için <b>YÜKLE</b> yaz.`, alanlar: [{ et: "Onay" }], tamam: "Geri Yükle", tehlike: true });
@@ -745,9 +765,9 @@ async function yedekYukle(dosya) {
   const tarihCevir = (o) => { const r = { ...o }; delete r.id; for (const k of ["zaman", "guncel", "sonSayim"]) if (typeof r[k] === "string") r[k] = new Date(r[k]); return r; };
   try {
     await partiYaz([
-      ...v.depolar.map((d) => (b) => b.set(doc(db, "depolar", d.id), tarihCevir(d))),
-      ...v.ilaclar.map((i) => (b) => b.set(doc(db, "ilaclar", i.id), tarihCevir(i))),
-      ...eksikH.map((h) => (b) => b.set(doc(db, "hareketler", h.id), tarihCevir(h)))
+      ...v.depolar.map((d) => (b) => b.set(D("depolar", d.id), tarihCevir(d))),
+      ...v.ilaclar.map((i) => (b) => b.set(D("ilaclar", i.id), tarihCevir(i))),
+      ...eksikH.map((h) => (b) => b.set(D("hareketler", h.id), tarihCevir(h)))
     ]);
     bildir("Yedek geri yüklendi.");
   } catch (e) { bildir(hataYaz(e), true); }
@@ -769,11 +789,11 @@ function ayarCiz() {
     if (!v) return null; if (v[0].length < enAz) { bildir(`En az ${enAz} karakter olmalı.`, true); return null; }
     if (v[0] !== v[1]) { bildir("İki şifre aynı değil.", true); return null; } return v[0];
   };
-  $("aDukkan").onclick = async () => { const s = await sifreSor("Dükkan şifresi", 6); if (!s) return; try { await updateDoc(doc(db, "gizli", "giris"), { ozet: await dukkanOzet(s) }); bildir("Dükkan şifresi değişti."); } catch (e) { bildir(hataYaz(e), true); } };
-  $("aYonetici").onclick = async () => { const s = await sifreSor("Yönetici şifresi", 8); if (!s) return; try { await updateDoc(doc(db, "gizli", "admin"), { ozet: await yoneticiOzet(s) }); bildir("Yönetici şifresi değişti."); } catch (e) { bildir(hataYaz(e), true); } };
+  $("aDukkan").onclick = async () => { const s = await sifreSor("Dükkan şifresi", 6); if (!s) return; try { await updateDoc(D("gizli", "giris"), { ozet: await dukkanOzet(s) }); bildir("Dükkan şifresi değişti."); } catch (e) { bildir(hataYaz(e), true); } };
+  $("aYonetici").onclick = async () => { const s = await sifreSor("Yönetici şifresi", 8); if (!s) return; try { await updateDoc(D("gizli", "admin"), { ozet: await yoneticiOzet(s) }); bildir("Yönetici şifresi değişti."); } catch (e) { bildir(hataYaz(e), true); } };
   document.querySelectorAll("[data-ykapat]").forEach((b) => b.onclick = async () => {
     const kendim = b.dataset.ykapat === ben.uid;
     if (!kendim && !(await pencere({ baslik: "Yönetici girişi kapatılsın mı?", metin: "O cihaz tekrar girmek için yönetici şifresine ihtiyaç duyar.", tamam: "Kapat", tehlike: true }))) return;
-    try { await deleteDoc(doc(db, "yoneticiler", b.dataset.ykapat)); if (kendim) cikis("Çıkış yapıldı."); else bildir("Kapatıldı."); } catch (e) { bildir(hataYaz(e), true); }
+    try { await deleteDoc(D("yoneticiler", b.dataset.ykapat)); if (kendim) cikis("Çıkış yapıldı."); else bildir("Kapatıldı."); } catch (e) { bildir(hataYaz(e), true); }
   });
 }

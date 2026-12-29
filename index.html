@@ -28,8 +28,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Macar Depo">
-<title>Macar Depo</title>
+<meta name="apple-mobile-web-app-title" content="Deppo">
+<title>Deppo</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-180.png">
@@ -397,9 +397,10 @@ html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
 <!-- giriş / ilk kurulum -->
 <div id="eGiris" class="giris gizli">
   <img class="logo" src="icons/icon-192.png" alt="">
-  <h1 class="t-title2" id="girisBaslik">Macar Depo</h1>
+  <h1 class="t-title2" id="girisBaslik">Deppo</h1>
   <p class="aciklama" id="girisAciklama"></p>
   <div class="grup">
+    <label class="hucre"><span class="etiket">Dükkan kodu</span><input id="gKod" autocomplete="organization" autocapitalize="none" spellcheck="false" maxlength="24" placeholder="ör. macar" enterkeyhint="next"></label>
     <label class="hucre"><span class="etiket">Adın</span><input id="gAd" autocomplete="name" maxlength="30" placeholder="ör. Ahmet" enterkeyhint="next"></label>
     <label class="hucre"><span class="etiket" id="gSifreEtiket">Şifre</span><input id="gSifre" type="password" autocomplete="current-password" placeholder="Dükkan şifresi" enterkeyhint="go"></label>
     <label class="hucre gizli" id="gSifre2Alan"><span class="etiket">Tekrar</span><input id="gSifre2" type="password" autocomplete="new-password" placeholder="Şifreyi tekrar yaz" enterkeyhint="go"></label>
@@ -413,15 +414,16 @@ html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
 <div id="eUyg" class="gizli">
   <header class="nav" id="nav">
     <div class="sol" id="navSol"></div>
-    <div class="kucuk-baslik" id="kucukBaslik">Macar Depo</div>
+    <div class="kucuk-baslik" id="kucukBaslik">Deppo</div>
     <div class="sag" id="navSag"></div>
   </header>
   <main class="icerik" id="icerik">
-    <h1 class="buyuk-baslik t-large" id="buyukBaslik">Macar Depo</h1>
+    <h1 class="buyuk-baslik t-large" id="buyukBaslik">Deppo</h1>
     <section id="s-stok"></section>
     <section id="s-gecmis" class="gizli"></section>
     <section id="s-ayar" class="gizli"></section>
   </main>
+  <div class="don-not gizli" id="kilitNot"><div class="kutu"><p class="t-title3">Abonelik sona erdi</p><p class="ikinci">Bu dükkanın Deppo aboneliği kapalı. Yenilenince uygulama kendiliğinden açılır. Bilgi için: 0532 399 59 20</p></div></div>
   <div class="don-not gizli" id="donNot"><div class="kutu"><p class="t-title3">Bu telefon donduruldu</p><p class="ikinci">Yönetici bu telefonun depoya erişimini geçici olarak kapattı. Açılınca uygulama kendiliğinden geri gelir.</p></div></div>
   <div class="ana-ust" id="depoSecici"></div>
   <div class="ana-not" id="anaNot"></div>
@@ -436,6 +438,6 @@ html.koyu.renkli .ikon-kutu{background:rgba(255,255,255,.2)}
 <div class="karartma" id="karartma"></div>
 <div class="sayfa-levha" id="levha" role="dialog" aria-modal="true"></div>
 
-<script type="module" src="app.js?v=1.6.1"></script>
+<script type="module" src="app.js?v=1.7.0"></script>
 </body>
 </html>

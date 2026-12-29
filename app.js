@@ -1,4 +1,4 @@
-/* Macar Depo — ilaç deposu stok takibi
+/* Deppo — ilaç deposu stok takibi
    Arayüz Apple Human Interface Guidelines'a göre: büyük başlık, gruplu listeler,
    alttan açılan sayfalar (Vazgeç / Kaydet), sekme çubuğu, sistem renkleri ve sistem fontu.
    Telefonlar Firebase (Firestore) üzerinden canlı eşitlenir; internet yokken de çalışır. */
@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.6.1";
+const SURUM = "1.7.0";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -25,6 +25,10 @@ const TEMALAR = [["sade", "Sade", "#f2f2f7", "#8e8e93"], ["mor", "Mor", "#9a7bf0
 const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar", duzeltme: "Düzeltme", geriAl: "Geri Alındı" };
 
 const fb = initializeApp(firebaseConfig);
+/* Deppo: her dükkanın verisi dukkanlar/<kod>/ altında. Taşınmamış eski Macar Tarım verisi kökte (P = ""). */
+let P = "", dukkanKod = null, dukkanBilgi = null;
+const K = (c) => collection(db, P + c);
+const D = (c, ...id) => doc(db, P + c, ...id);
 const auth = getAuth(fb);
 let db;
 try { db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
@@ -109,68 +113,115 @@ function kategoriler() {
   return [...s];
 }
 
-/* ---------------- giriş ---------------- */
-let kuruluVar = true;
+/* ---------------- giriş ----------------
+   1) Bu telefon bir dükkana kayıtlı mı (kullanicilar/<uid>) -> o dükkanı aç
+   2) Değilse ve eski Macar Tarım verisi henüz taşınmadıysa, eski üyeyse eski düzende aç
+   3) Hiçbiri değilse: dükkan kodu, ad ve şifreyle giriş */
+const kodTemiz = (s) => String(s || "").toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" }[c])).replace(/[^a-z0-9-]/g, "");
+function dukkanaGec(kod) { dukkanKod = kod; P = kod ? "dukkanlar/" + kod + "/" : ""; }
 onAuthStateChanged(auth, async (k) => {
   if (!k) {
     try { await signInAnonymously(auth); } catch (e) { girisEkrani("İnternet bağlantısı gerekiyor. Bağlanınca yeniden aç."); }
     return;
   }
-  const kayitli = ls("md_uye_" + k.uid);
-  if (kayitli) { ben = { uid: k.uid, ad: kayitli }; uygulamayiAc(); return; }
+  // Hızlı açılış: bu telefon daha önce bir dükkana girdi
+  const kayitliKod = ls("md_dukkan_" + k.uid), kayitli = ls("md_uye_" + k.uid);
+  if (kayitliKod && kayitli) { dukkanaGec(kayitliKod); ben = { uid: k.uid, ad: kayitli }; uygulamayiAc(); return; }
   try {
-    const u = await getDoc(doc(db, "uyeler", k.uid));
-    if (u.exists()) { ls("md_uye_" + k.uid, u.data().ad); ben = { uid: k.uid, ad: u.data().ad }; uygulamayiAc(); return; }
+    const kk = await getDoc(doc(db, "kullanicilar", k.uid));
+    if (kk.exists() && kk.data().dukkan) {
+      const kod = kk.data().dukkan; dukkanaGec(kod);
+      const u = await getDoc(D("uyeler", k.uid));
+      if (u.exists()) {
+        ls("md_dukkan_" + k.uid, kod); ls("md_uye_" + k.uid, u.data().ad);
+        ben = { uid: k.uid, ad: u.data().ad }; uygulamayiAc(); return;
+      }
+      dukkanaGec(null);
+    }
   } catch (e) {}
-  try { kuruluVar = (await getDoc(doc(db, "durum", "kurulum"))).exists(); } catch (e) { kuruluVar = true; }
+  // Eski düzen (taşınmadan önceki Macar Tarım telefonları)
+  let tasinma = null;
+  try { const t = await getDoc(doc(db, "durum", "tasindi")); tasinma = t.exists() ? t.data() : null; } catch (e) {}
+  if (!tasinma || tasinma.durum !== "bitti") {
+    if (kayitli) { dukkanaGec(null); ben = { uid: k.uid, ad: kayitli }; uygulamayiAc(); return; }
+    try {
+      const u = await getDoc(doc(db, "uyeler", k.uid));
+      if (u.exists()) { dukkanaGec(null); ls("md_uye_" + k.uid, u.data().ad); ben = { uid: k.uid, ad: u.data().ad }; uygulamayiAc(); return; }
+    } catch (e) {}
+  }
   girisEkrani();
 });
 
 function girisEkrani(hata) {
   ekranGoster("eGiris");
-  const ilk = !kuruluVar;
-  $("girisBaslik").textContent = ilk ? "Depoyu Kur" : "Macar Depo";
-  $("girisAciklama").textContent = ilk
-    ? "Adını yaz ve dükkan şifresini belirle. Diğer telefonlar bu şifreyle katılacak."
-    : "Adını ve dükkan şifresini gir. Bu telefon bir kere girince hatırlanır.";
-  $("gSifre").placeholder = ilk ? "En az 6 karakter" : "Dükkan şifresi";
-  $("gSifre2Alan").classList.toggle("gizli", !ilk);
-  $("gNot").textContent = ilk ? "Şifreyi unutma; yeni telefonlar sadece bu şifreyle katılabilir." : "";
-  $("gBtn").textContent = ilk ? "Depoyu Kur" : "Giriş Yap";
+  $("girisBaslik").textContent = "Deppo";
+  $("girisAciklama").textContent = "Dükkan kodunu, adını ve dükkan şifresini gir. Bu telefon bir kere girince hatırlanır.";
+  $("gSifre").placeholder = "Dükkan şifresi";
+  $("gSifre2Alan").classList.add("gizli");
+  $("gNot").textContent = "Dükkan kodunu ve şifreyi dükkan sahibinden al.";
+  $("gBtn").textContent = "Giriş Yap";
+  $("gKod").value = $("gKod").value || ls("md_son_kod") || "";
   $("gAd").value = $("gAd").value || ls("md_son_ad") || "";
   $("gHata").textContent = hata || "";
 }
 $("gBtn").addEventListener("click", girisYap);
+$("gKod").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gAd").focus(); });
 $("gAd").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gSifre").focus(); });
-$("gSifre").addEventListener("keydown", (e) => { if (e.key === "Enter") ($("gSifre2Alan").classList.contains("gizli") ? girisYap() : $("gSifre2").focus()); });
-$("gSifre2").addEventListener("keydown", (e) => { if (e.key === "Enter") girisYap(); });
+$("gSifre").addEventListener("keydown", (e) => { if (e.key === "Enter") girisYap(); });
 
 async function girisYap() {
-  const ad = $("gAd").value.trim(), sifre = $("gSifre").value, h = $("gHata");
+  const kod = kodTemiz($("gKod").value), ad = $("gAd").value.trim(), sifre = $("gSifre").value, h = $("gHata");
+  if (!kod) { h.textContent = "Dükkan kodunu yaz."; $("gKod").focus(); return; }
   if (!ad) { h.textContent = "Adını yaz."; $("gAd").focus(); return; }
   if (!sifre) { h.textContent = "Şifreyi yaz."; $("gSifre").focus(); return; }
   const k = auth.currentUser;
   if (!k) { h.textContent = "İnternet bağlantısı gerekiyor."; return; }
   const btn = $("gBtn"), eski = btn.textContent;
-  btn.disabled = true; btn.textContent = kuruluVar ? "Giriş yapılıyor…" : "Kuruluyor…"; h.textContent = "";
+  btn.disabled = true; btn.textContent = "Giriş yapılıyor…"; h.textContent = "";
   try {
+    let d;
+    try { d = await getDoc(doc(db, "dukkanlar", kod)); } catch (e) { throw new Error("İnternet bağlantısını kontrol et."); }
+    if (!d.exists()) throw new Error("Bu kodla bir dükkan yok. Kodu kontrol et.");
+    if (!dukkanAcikMi(d.data())) throw new Error("Bu dükkanın aboneliği kapalı. Dükkan sahibiyle konuş.");
+    dukkanaGec(kod);
     const anahtar = await ozet(sifre);
-    if (!kuruluVar) {
-      if (sifre.length < 6) throw new Error("Şifre en az 6 karakter olmalı.");
-      if (sifre !== $("gSifre2").value) throw new Error("İki şifre aynı değil.");
-      await setDoc(doc(db, "gizli", "giris"), { ozet: anahtar });
-      await setDoc(doc(db, "durum", "kurulum"), { kuruldu: true, zaman: serverTimestamp(), kuran: ad });
-    }
-    await setDoc(doc(db, "uyeler", k.uid), { ad, anahtar, zaman: serverTimestamp(), cihaz: cihazAdi() });
-    ls("md_uye_" + k.uid, ad); ls("md_son_ad", ad);
+    try { await setDoc(D("uyeler", k.uid), { ad, anahtar, zaman: serverTimestamp(), cihaz: cihazAdi() }); }
+    catch (e) { dukkanaGec(null); throw new Error(String(e && e.code).includes("permission") ? "Şifre yanlış." : "Olmadı, tekrar dene."); }
+    await setDoc(doc(db, "kullanicilar", k.uid), { dukkan: kod, zaman: serverTimestamp() });
+    ls("md_dukkan_" + k.uid, kod); ls("md_uye_" + k.uid, ad); ls("md_son_ad", ad); ls("md_son_kod", kod);
     ben = { uid: k.uid, ad };
-    $("gSifre").value = $("gSifre2").value = "";
+    $("gSifre").value = "";
     uygulamayiAc();
   } catch (e) {
-    const izin = String(e && (e.code || e.message)).includes("permission");
-    h.textContent = izin ? (kuruluVar ? "Şifre yanlış." : "Depo başka bir telefondan kurulmuş. Sayfayı yenileyip şifreyle gir.") : (e.message || "Olmadı, tekrar dene.");
-    if (izin && !kuruluVar) kuruluVar = true;
+    h.textContent = e.message || "Olmadı, tekrar dene.";
   } finally { btn.disabled = false; btn.textContent = eski; }
+}
+// Abonelik: kapatılmamış ve bitiş tarihi geçmemiş
+function dukkanAcikMi(v) {
+  if (!v) return true;
+  if (v.aktif === false) return false;
+  if (v.bitis && v.bitis.toDate && v.bitis.toDate() < new Date()) return false;
+  return true;
+}
+let kilitli = false;
+function dukkanDinle() {
+  if (!dukkanKod) {
+    // Eski düzen: Deppo'ya taşınma bitince uygulamayı yeniden aç
+    dinleyiciler.push(onSnapshot(doc(db, "durum", "tasindi"), (s) => {
+      if (s.exists() && s.data().durum === "bitti") location.reload();
+    }, () => {}));
+    return;
+  }
+  dinleyiciler.push(onSnapshot(doc(db, "dukkanlar", dukkanKod), (s) => {
+    if (!s.exists()) return;
+    dukkanBilgi = s.data();
+    const once = kilitli; kilitli = !dukkanAcikMi(dukkanBilgi);
+    $("kilitNot").classList.toggle("gizli", !kilitli);
+    if (once && !kilitli) location.reload();
+    document.title = (dukkanBilgi.ad || "Deppo") + " · Deppo";
+    if (aktifSayfa === "ana") { $("buyukBaslik").textContent = sayfaBasligi(); ciz(); }
+    if (aktifSayfa === "ayar") ayarCiz();
+  }, () => {}));
 }
 function cihazAdi() {
   const u = navigator.userAgent;
@@ -181,7 +232,7 @@ function cihazAdi() {
   return "Cihaz";
 }
 function uyelikKontrol() {
-  dinleyiciler.push(onSnapshot(doc(db, "uyeler", ben.uid), (s) => {
+  dinleyiciler.push(onSnapshot(D("uyeler", ben.uid), (s) => {
     if (s.metadata.fromCache) return;
     if (!s.exists()) { cikisYap("Bu telefon depodan çıkarıldı. Tekrar katılmak için şifreyi gir."); return; }
     const v = s.data();
@@ -196,10 +247,11 @@ function uyelikKontrol() {
 let acik = false;
 function cikisYap(not) {
   dinleyiciler.forEach((d) => { try { d(); } catch (e) {} }); dinleyiciler = [];
-  if (ben) ls("md_uye_" + ben.uid, null);
+  if (ben) { ls("md_uye_" + ben.uid, null); ls("md_dukkan_" + ben.uid, null); }
+  if (ben && dukkanKod) { try { deleteDoc(doc(db, "kullanicilar", ben.uid)); } catch (e) {} }
+  dukkanaGec(null); dukkanBilgi = null; kilitli = false;
   ben = null; ilaclar = []; hareketler = []; uyeler = []; depolar = []; acik = false;
   anaKapat(); levhaKapat(true);
-  kuruluVar = true;
   girisEkrani(not);
 }
 
@@ -207,34 +259,47 @@ function cikisYap(not) {
 function uygulamayiAc() {
   ekranGoster("eUyg");
   if (acik) return; acik = true;
+  dukkanDinle();
   uyelikKontrol();
-  dinleyiciler.push(onSnapshot(collection(db, "ilaclar"), { includeMetadataChanges: true }, (s) => {
+  dinleyiciler.push(onSnapshot(K("ilaclar"), { includeMetadataChanges: true }, (s) => {
     ilaclar = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.ad.localeCompare(b.ad, "tr-TR"));
     bekleyenYazma = s.metadata.hasPendingWrites; onbellektenMi = s.metadata.fromCache;
     ciz();
     if (levhaIlac) ilacSayfasiTazele();
   }, hataYakala));
-  dinleyiciler.push(onSnapshot(query(collection(db, "hareketler"), orderBy("zaman", "desc"), limit(400)), { includeMetadataChanges: true }, (s) => {
+  dinleyiciler.push(onSnapshot(query(K("hareketler"), orderBy("zaman", "desc"), limit(400)), { includeMetadataChanges: true }, (s) => {
     hareketler = s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     if (aktifSayfa === "gecmis") gecmisCiz();
     if (levhaIlac) ilacSayfasiTazele();
   }, hataYakala));
-  dinleyiciler.push(onSnapshot(collection(db, "depolar"), (s) => {
+  dinleyiciler.push(onSnapshot(K("depolar"), (s) => {
     depolar = s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }))
       .sort((a, b) => (a.sira || 0) - (b.sira || 0) || String(a.ad).localeCompare(String(b.ad), "tr-TR"));
     if (!depoBul(aktifDepo)) aktifDepo = ilkDepo();
     ciz();
     if (levhaIlac) ilacSayfasiTazele();
   }, () => {}));
-  dinleyiciler.push(onSnapshot(collection(db, "uyeler"), (s) => {
+  dinleyiciler.push(onSnapshot(K("uyeler"), (s) => {
     uyeler = s.docs.map((d) => ({ uid: d.id, ...d.data() }));
     if (aktifSayfa === "ayar") ayarCiz();
   }, () => {}));
   sayfaAc("ana", null, true);
 }
-function hataYakala(e) {
+let hataBakiliyor = false;
+async function hataYakala(e) {
+  if ((ben && ben.dondur) || kilitli || hataBakiliyor) return;
+  if (!String(e && e.code).includes("permission")) return;
+  hataBakiliyor = true;
+  // Abonelik bittiyse çıkış yapma, kilit ekranını göster
+  if (dukkanKod) {
+    try {
+      const s = await getDoc(doc(db, "dukkanlar", dukkanKod));
+      if (s.exists() && !dukkanAcikMi(s.data())) { dukkanBilgi = s.data(); kilitli = true; $("kilitNot").classList.remove("gizli"); hataBakiliyor = false; return; }
+    } catch (x) {}
+  }
+  hataBakiliyor = false;
   if (ben && ben.dondur) return;
-  if (String(e && e.code).includes("permission")) cikisYap("Bu telefonun depoya erişimi yok. Şifreyle tekrar katıl.");
+  cikisYap("Bu telefonun depoya erişimi yok. Şifreyle tekrar katıl.");
 }
 function durumNotu() {
   if (!navigator.onLine) return "İnternet yok. Yaptıkların bu telefonda saklanıyor, bağlantı gelince gönderilecek.";
@@ -251,7 +316,7 @@ window.addEventListener("offline", () => ciz());
    Üstte arama, altta Azalanlar / Geçmiş / Ayarlar. */
 function sayfaBasligi() {
   if (aktifSayfa === "raf") return aktifKat || "";
-  return { ara: "Ara", azalan: "Azalanlar", gecmis: "Geçmiş", ayar: "Ayarlar", ana: "Macar Depo" }[aktifSayfa];
+  return { ara: "Ara", azalan: "Azalanlar", gecmis: "Geçmiş", ayar: "Ayarlar", ana: (dukkanBilgi && dukkanBilgi.ad) || (dukkanKod ? "Deppo" : "Macar Tarım") }[aktifSayfa];
 }
 function sayfaAc(ad, kat, gecmiseYazma) {
   const onceki = aktifSayfa;
@@ -553,8 +618,8 @@ function hareketKaydet() {
   const b = writeBatch(db);
   const kayit = { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: islemTur, miktar: m, onceki: st, sonraki, depoId: d, depoAd: depoAd(d), kim: ben.ad, uid: ben.uid, zaman: serverTimestamp() };
   if (aktar) Object.assign(kayit, { hedefId: hedefDepo, hedefAd: depoAd(hedefDepo), hedefOnceki: depoStok(i, hedefDepo) });
-  b.set(doc(collection(db, "hareketler")), kayit);
-  const ref = doc(db, "ilaclar", i.id);
+  b.set(doc(K("hareketler")), kayit);
+  const ref = D("ilaclar", i.id);
   const deg = { guncel: serverTimestamp() };
   if (!i.stoklar || typeof i.stoklar !== "object") {
     // Eski kayıt: depolara bölünmemiş stok önce ilk depoya yazılır, sonra işlem uygulanır
@@ -622,7 +687,7 @@ function ilacFormu(i) {
   $("fVazgec").onclick = () => { if (levhaKapat() && i) ilacSayfasi(i.id); };
   if (!yeni) $("fSil").onclick = () => {
     if (!confirm(`${i.ad} silinsin mi? Bu işlem geri alınamaz. Geçmişteki hareketleri kalır.`)) return;
-    deleteDoc(doc(db, "ilaclar", i.id)).catch((e) => alert("Silinemedi: " + (e.code || e.message)));
+    deleteDoc(D("ilaclar", i.id)).catch((e) => alert("Silinemedi: " + (e.code || e.message)));
     levhaKapat(true);
   };
   $("fKaydet").onclick = () => {
@@ -635,15 +700,15 @@ function ilacFormu(i) {
     if (!isFinite(sinir) || sinir < 0 || !isFinite(stok) || stok < 0) { h.textContent = "Sayıları kontrol et."; return; }
     if (ilaclar.find((x) => sade(x.ad) === sade(adV) && (!i || x.id !== i.id))) { h.textContent = "Bu adla bir ilaç zaten var."; return; }
     if (yeni) {
-      const ref = doc(collection(db, "ilaclar"));
+      const ref = doc(K("ilaclar"));
       const b = writeBatch(db);
       const stoklar = {}; if (fDepo) stoklar[fDepo] = stok;
       b.set(ref, { ad: adV, kategori, birim, stok, stoklar, altSinir: sinir, olusturan: ben.ad, zaman: serverTimestamp(), guncel: serverTimestamp() });
-      if (stok > 0 && fDepo) b.set(doc(collection(db, "hareketler")), { ilacId: ref.id, ilacAd: adV, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: fDepo, depoAd: depoAd(fDepo), kim: ben.ad, uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
+      if (stok > 0 && fDepo) b.set(doc(K("hareketler")), { ilacId: ref.id, ilacAd: adV, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: fDepo, depoAd: depoAd(fDepo), kim: ben.ad, uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
       b.commit().catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
       levhaKapat(true);
     } else {
-      updateDoc(doc(db, "ilaclar", i.id), { ad: adV, kategori, birim, altSinir: sinir, guncel: serverTimestamp() }).catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
+      updateDoc(D("ilaclar", i.id), { ad: adV, kategori, birim, altSinir: sinir, guncel: serverTimestamp() }).catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
       levhaKapat(true); ilacSayfasi(i.id);
     }
     titresim();
@@ -684,7 +749,7 @@ function ayarCiz() {
     <div class="bolum-sonu">Yedek dosyası bütün ilaçları ve hareketleri içerir. Ayda bir indirip sakla.</div>
 
     <div class="grup" style="margin-top:28px"><button class="hucre yikici" id="aCikis">Bu Telefonda Depodan Çık</button></div>
-    <div class="durum-notu">Macar Depo ${SURUM}<br>${esc(durumNotu())}</div>`;
+    <div class="durum-notu">${esc((dukkanBilgi && dukkanBilgi.ad) || "")}${dukkanKod ? " · kod: " + esc(dukkanKod) : ""}<br>Deppo ${SURUM}<br>${esc(durumNotu())}</div>`;
   $("aAd").onclick = adDegistir;
   damlalar($("s-ayar"));
   $("s-ayar").querySelectorAll("[data-gor]").forEach((b) => b.onclick = () => { ls("md_gorunum", b.dataset.gor); window.mdTemaUygula(b.dataset.gor); ayarCiz(); });
@@ -695,13 +760,13 @@ function ayarCiz() {
   $("s-ayar").querySelectorAll("[data-depo-duz]").forEach((b) => b.onclick = () => depoFormu(depoBul(b.dataset.depoDuz)));
   $("aCikis").onclick = async () => {
     if (!confirm("Bu telefon depodan çıkarılsın mı? Tekrar girmek için şifre gerekir.")) return;
-    try { await deleteDoc(doc(db, "uyeler", ben.uid)); } catch (e) {}
+    try { await deleteDoc(D("uyeler", ben.uid)); } catch (e) {}
     cikisYap();
   };
   $("s-ayar").querySelectorAll("[data-cikar]").forEach((b) => b.onclick = () => {
     const u = uyeler.find((x) => x.uid === b.dataset.cikar);
     if (!u || !confirm(`${u.ad} (${u.cihaz || "telefon"}) depodan çıkarılsın mı?`)) return;
-    deleteDoc(doc(db, "uyeler", u.uid)).catch((e) => alert("Olmadı: " + (e.code || e.message)));
+    deleteDoc(D("uyeler", u.uid)).catch((e) => alert("Olmadı: " + (e.code || e.message)));
   });
 }
 function depoFormu(d) {
@@ -718,14 +783,14 @@ function depoFormu(d) {
     const ad = g.value.trim().replace(/\s+/g, " ");
     if (!ad) return;
     if (depolar.find((x) => sade(x.ad) === sade(ad) && (!d || x.id !== d.id))) { $("dHata").textContent = "Bu adla bir depo zaten var."; return; }
-    if (d) { updateDoc(doc(db, "depolar", d.id), { ad }).catch((e) => alert("Kaydedilemedi: " + (e.code || e.message))); levhaKapat(true); return; }
-    const ref = doc(collection(db, "depolar"));
+    if (d) { updateDoc(D("depolar", d.id), { ad }).catch((e) => alert("Kaydedilemedi: " + (e.code || e.message))); levhaKapat(true); return; }
+    const ref = doc(K("depolar"));
     const b = writeBatch(db);
     b.set(ref, { ad, sira: depolar.reduce((a, x) => Math.max(a, x.sira || 0), 0) + 1, olusturan: ben.ad, zaman: serverTimestamp() });
     if (!depolar.length) { aktifDepo = ref.id; ls("md_depo", ref.id); }
     if (!depolar.length) {
       // İlk depo: depolara bölünmemiş bütün stok buraya yazılır (kayıt silinmez)
-      for (const i of ilaclar) if (!i.stoklar || typeof i.stoklar !== "object") b.update(doc(db, "ilaclar", i.id), { stoklar: { [ref.id]: Number(i.stok || 0) } });
+      for (const i of ilaclar) if (!i.stoklar || typeof i.stoklar !== "object") b.update(D("ilaclar", i.id), { stoklar: { [ref.id]: Number(i.stok || 0) } });
     }
     b.commit().catch((e) => alert("Kaydedilemedi: " + (e.code || e.message)));
     titresim(); levhaKapat(true);
@@ -735,7 +800,7 @@ function depoFormu(d) {
     if (dolu.length) { $("dHata").textContent = `${d.ad} içinde ${dolu.length} ilacın stoğu var. Önce başka depoya aktar ya da sayımla sıfırla.`; return; }
     if (depolar.length === 1 && ilaclar.length) { $("dHata").textContent = "Son depo silinemez."; return; }
     if (!confirm(`${d.ad} silinsin mi? Geçmişteki hareketleri kalır.`)) return;
-    deleteDoc(doc(db, "depolar", d.id)).catch((e) => alert("Silinemedi: " + (e.code || e.message)));
+    deleteDoc(D("depolar", d.id)).catch((e) => alert("Silinemedi: " + (e.code || e.message)));
     if (aktifDepo === d.id) { aktifDepo = (depolar.find((x) => x.id !== d.id) || {}).id || null; ls("md_depo", aktifDepo); }
     levhaKapat(true);
   };
@@ -748,7 +813,7 @@ function adDegistir() {
   $("nKaydet").onclick = () => {
     const ad = $("nAd").value.trim().slice(0, 30); if (!ad) return;
     ben.ad = ad; ls("md_uye_" + ben.uid, ad);
-    updateDoc(doc(db, "uyeler", ben.uid), { ad }).catch(() => {});
+    updateDoc(D("uyeler", ben.uid), { ad }).catch(() => {});
     levhaKapat(true); ayarCiz();
   };
   setTimeout(() => $("nAd").focus(), 350);
@@ -766,7 +831,7 @@ function sifreDegistir() {
   $("sVazgec").onclick = () => levhaKapat();
   $("sKaydet").onclick = async () => {
     if (!navigator.onLine) { $("ySHata").textContent = "Şifre değiştirmek için internet lazım."; return; }
-    try { await setDoc(doc(db, "gizli", "giris"), { ozet: await ozet($("yS1").value) }); levhaKapat(true); }
+    try { await setDoc(D("gizli", "giris"), { ozet: await ozet($("yS1").value) }); levhaKapat(true); }
     catch (e) { $("ySHata").textContent = "Olmadı: " + (e.code || e.message); }
   };
   setTimeout(() => $("yS1").focus(), 350);
@@ -818,7 +883,7 @@ function anaGuncelle() {
     requestAnimationFrame(() => { damlalar(sec); const s = sec.querySelector(".secili"); const b = sec.querySelector(".bolumlu"); if (s && b) b.scrollLeft = s.offsetLeft - (b.clientWidth - s.offsetWidth) / 2; });
     // başlık: seçili depo ve içindeki ilaç sayısı
     const say = depodakiler(aktifDepo).length;
-    $("kucukBaslik").innerHTML = `<span class="ust-ad">${esc(duzAd(depoAd(aktifDepo)))}</span><span class="ust-alt">${say ? say + " çeşit ilaç" : "Boş"}</span>`;
+    $("kucukBaslik").innerHTML = `<span class="ust-ad">${esc(duzAd(depoAd(aktifDepo)))}</span><span class="ust-alt">${dukkanBilgi && dukkanBilgi.ad ? esc(dukkanBilgi.ad) + " · " : ""}${say ? say + " çeşit ilaç" : "Boş"}</span>`;
     if ($("depoSecim")) $("depoSecim").onchange = (e) => depoSec(e.target.value);
     // ipucu: ilk açılışta bir kere görünür, sonra kaybolur
     const not_ = $("anaNot");

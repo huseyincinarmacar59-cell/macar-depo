@@ -1,6 +1,6 @@
 {
-  "name": "Macar Depo",
-  "short_name": "Macar Depo",
+  "name": "Deppo",
+  "short_name": "Deppo",
   "description": "İlaç deposu stok, giriş-çıkış ve sayım",
   "start_url": "./",
   "scope": "./",
