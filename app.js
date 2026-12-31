@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.7.2";
+const SURUM = "1.7.3";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -920,9 +920,27 @@ function anaGuncelle() {
 
 /* ---------------- servis çalışanı ---------------- */
 function yenidenYukle() {
-  if ($("levha").classList.contains("acik")) { setTimeout(yenidenYukle, 3000); return; }
+  const o = document.activeElement;
+  if ($("levha").classList.contains("acik") || $("sakaNot") || (o && /^(INPUT|TEXTAREA|SELECT)$/.test(o.tagName))) { setTimeout(yenidenYukle, 3000); return; }
   location.reload();
 }
+// iPhone uygulamayı arka planda tutar: öne her gelişinde yayındaki sürüme bak, yeniyse yenile
+let sonBakis = 0;
+async function surumBak() {
+  if (document.visibilityState !== "visible" || Date.now() - sonBakis < 15000) return;
+  sonBakis = Date.now();
+  try {
+    const r = await fetch("index.html?surumbak=" + Date.now(), { cache: "no-store" });
+    const m = r.ok && (await r.text()).match(/app\.js\?v=([\d.]+)/);
+    if (!m || m[1] === SURUM || sessionStorage.getItem("md_yenilendi") === m[1]) return;
+    sessionStorage.setItem("md_yenilendi", m[1]);   // aynı sürüm için bir kere dene, döngüye girme
+    yenidenYukle();
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", surumBak);
+window.addEventListener("pageshow", surumBak);
+window.addEventListener("online", surumBak);
+setTimeout(surumBak, 4000);
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").then((r) => {
     r.addEventListener("updatefound", () => {
