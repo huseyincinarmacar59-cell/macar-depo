@@ -1,5 +1,5 @@
 /* Deppo service worker: önce internetten en yeni sürüm, internet yoksa kayıtlı kopya */
-const SURUM = "deppo-11";
+const SURUM = "deppo-12";
 const DOSYALAR = ["./", "index.html", "app.js", "depo3d.js", "vendor/firebase.js", "vendor/three.js", "modeller/raf.glb", "modeller/koli.glb",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-180.png"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(SURUM).then((c) => c.addAll(DOSYALAR))); });
