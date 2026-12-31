@@ -9,7 +9,7 @@ import {
   writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
 
-const SURUM = "1.7.1";
+const SURUM = "1.7.2";
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
   authDomain: "macar-stok.firebaseapp.com",
@@ -232,18 +232,21 @@ function cihazAdi() {
   if (/Windows/.test(u)) return "Bilgisayar";
   return "Cihaz";
 }
-/* Geçici dükkan şakası (31 Aralık 2026): yalnızca kendi dükkanımızda, tek kişi, tek sefer.
-   Kamera açılmaz, izin istenmez, hiçbir şey kaydedilmez ya da gönderilmez. */
+/* Geçici dükkan şakası: yalnızca kendi dükkanımızda, 31 Aralık 2026'da kayıtlı cihazlarda, cihaz başına tek sefer.
+   Şaka olduğunu hemen söyler. Kamera açılmaz, izin istenmez, hiçbir şey kaydedilmez ya da gönderilmez. */
 function sakaGoster() {
-  if (!ben || ben.dondur || kilitli || Date.now() > Date.parse("2027-01-01T00:00:00+03:00")) return;
-  if (dukkanKod && !(dukkanBilgi && dukkanBilgi.tasindi === true)) return;
-  if (String(ben.ad || "").trim().split(/\s+/)[0].toLocaleLowerCase("tr-TR") !== "eray" || ls("md_saka1") || $("sakaNot")) return;
+  if (!ben || !ben.sakaUygun || ben.dondur || kilitli || ls("md_saka2") || $("sakaNot")) return;
+  if (dukkanKod && !(dukkanBilgi && (dukkanBilgi.tasindi === true || dukkanKod.startsWith("macar")))) return;
   const d = document.createElement("div"); d.className = "don-not"; d.id = "sakaNot";
   d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-label", "Deppo");
   const dugme = "flex:1;min-height:48px;border:0;border-radius:14px;font:inherit;font-weight:600;color:inherit;background:color-mix(in srgb,currentColor 10%,transparent)";
-  d.innerHTML = `<div class="kutu"><p class="t-title3">Deppo kameranı kullanmak istiyor</p><p class="ikinci">Depo içi takip için gereklidir.</p>
+  d.innerHTML = `<div class="kutu" aria-live="polite"><p class="t-title3">Deppo kameranı kullanmak istiyor</p><p class="ikinci">Depo içi takip için gereklidir.</p>
     <div style="display:flex;gap:10px;margin-top:10px"><button style="${dugme}">İzin Verme</button><button style="${dugme}">İzin Ver</button></div></div>`;
-  d.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ls("md_saka1", "1"); d.remove(); }));
+  d.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    d.querySelector(".kutu").innerHTML = `<p class="t-title3">Şaka yaptık</p><p class="ikinci">Kamera falan açılmadı.</p>
+      <div style="display:flex;margin-top:10px"><button style="${dugme}">Tamam</button></div>`;
+    const k = d.querySelector("button"); k.addEventListener("click", () => { ls("md_saka2", "1"); d.remove(); }); k.focus();
+  }));
   document.body.appendChild(d);
 }
 function uyelikKontrol() {
@@ -255,6 +258,7 @@ function uyelikKontrol() {
     const eskiYetki = ben.yetki, eskiDon = ben.dondur;
     ben.yetki = v.yetki || "tam"; ben.dondur = v.dondur === true;
     $("donNot").classList.toggle("gizli", !ben.dondur);
+    ben.sakaUygun = !(v.zaman && v.zaman.toDate) || v.zaman.toDate().getTime() < Date.parse("2026-12-31T14:05:00+03:00");
     sakaGoster();
     if (eskiDon && !ben.dondur) location.reload();
     if (eskiYetki !== ben.yetki) { sayfaAc(aktifSayfa, aktifKat, true); if (levhaIlac) ilacSayfasiTazele(); }
