@@ -4,8 +4,8 @@ service cloud.firestore {
     function girdi() { return request.auth != null; }
     // Deppo'nun sahibi: Google hesabıyla giren tek kişi, bütün dükkanları şifresiz görür
     function patron() {
-      return girdi() && request.auth.token.email == "huseyincinarmacar59@gmail.com"
-        && request.auth.token.email_verified == true;
+      return girdi() && request.auth.token.get("email", "") == "huseyincinarmacar59@gmail.com"
+        && request.auth.token.get("email_verified", false) == true;
     }
     function kok(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
 
