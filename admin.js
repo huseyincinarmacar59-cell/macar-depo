@@ -6,6 +6,7 @@ import {
   initializeFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot,
   query, orderBy, limit, writeBatch, increment, serverTimestamp
 } from "./vendor/firebase.js";
+import { bildirimKur, kuyrugaEkle, gonder } from "./bildirim.js?v=1.8.0";
 
 const firebaseConfig = {
   apiKey: "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI",
@@ -26,7 +27,8 @@ const D = (c, ...id) => doc(db, P + c, ...id);
 const kodTemiz = (s) => String(s || "").toLocaleLowerCase("tr-TR").replace(/[çğıöşü]/g, (c) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" }[c])).replace(/[^a-z0-9-]/g, "");
 function dukkanaGec(kod) { dukkanKod = kod; P = kod ? "dukkanlar/" + kod + "/" : ""; }
 
-const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar", duzeltme: "Düzeltme", geriAl: "Geri alma" };
+const TUR_AD = { giris: "Giriş", cikis: "Çıkış", sayim: "Sayım", aktar: "Aktar", duzeltme: "Düzeltme", geriAl: "Geri alma", yeni: "Yeni ilaç", duzenle: "Düzenleme", sil: "Silme", depo: "Depo" };
+const BILGI = ["yeni", "duzenle", "sil", "depo"];   // stok değiştirmeyen bilgi kayıtları
 const YETKI = [["bakis", "Sadece bakar"], ["hareket", "Giriş-çıkış"], ["sayim", "Giriş-çıkış ve sayım"], ["tam", "Tam yetki"]];
 const BIRIMLER = ["Adet", "Kutu", "Koli", "Litre", "Kg", "Paket"];
 
@@ -102,7 +104,26 @@ function stoklarTam(i) {
   const s = {}; if (ilkDepo()) s[ilkDepo()] = Number(i.stok || 0); return s;
 }
 const toplamStok = (i) => depolar.reduce((a, d) => a + depoStok(i, d.id), 0);
-const azMi = (i, d) => { const s = depoStok(i, d); return Number(i.altSinir) > 0 && s > 0 && s <= Number(i.altSinir); };
+let genelSinir = 0;
+function sinirOf(i, d) {
+  const s = i.sinirlar && typeof i.sinirlar === "object" ? i.sinirlar[d] : null;
+  if (s !== null && s !== undefined) return Number(s) || 0;
+  return Number(i.altSinir) > 0 ? Number(i.altSinir) : genelSinir;
+}
+// Azalan ya da biten: sınırı olan ilaç o depoda sınıra inmiş ya da önceden varken hiç kalmamış
+const azMi = (i, d) => { const s = depoStok(i, d), n = sinirOf(i, d); return n > 0 && (s > 0 ? s <= n : !!(i.stoklar && typeof i.stoklar === "object" && d in i.stoklar)); };
+// Kayıt + bildirim
+function hareketYaz(b, kayit) {
+  const ref = doc(K("hareketler"));
+  b.set(ref, { ...kayit, kim: kim(), uid: ben.uid, zaman: serverTimestamp() });
+  (b.__bildir || (b.__bildir = [])).push(ref.id);
+}
+async function yolla(b) {
+  (b.__bildir || []).forEach((h) => kuyrugaEkle(dukkanKod, h));
+  await b.commit(); gonder();
+}
+// Toplu işlerde tek bir özet kaydı ve tek bildirim
+async function ozetKaydi(ilacAd, not, ek = {}) { const b = writeBatch(db); hareketYaz(b, { ilacId: null, ilacAd, birim: "", tur: "duzenle", not, ...ek }); await yolla(b); }
 const kim = () => `${ben.ad} (yönetici)`;
 const geriAlinanlar = () => new Set(hareketler.filter((h) => h.tur === "geriAl" && h.ref).map((h) => h.ref));
 
@@ -201,7 +222,8 @@ function paneliAc() {
     ilaclar = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.ad).localeCompare(String(b.ad), "tr-TR"));
     ciz();
   }, hata));
-  hareketDinle();
+  hareketDinle(); if (dukkanKod) bildirimKur(auth);
+  dinleyiciler.push(onSnapshot(D("ayar", "genel"), (s) => { genelSinir = s.exists() ? Number(s.data().genelSinir) || 0 : 0; ciz(); }, () => {}));
   dinleyiciler.push(onSnapshot(K("uyeler"), (s) => { uyeler = s.docs.map((d) => ({ uid: d.id, ...d.data() })); if (["telefonlar", "ozet"].includes(bolum)) ciz(); }, hata));
   dinleyiciler.push(onSnapshot(K("yoneticiler"), (s) => { yoneticiler = s.docs.map((d) => ({ uid: d.id, ...d.data() })); if (bolum === "ayar") ciz(); }, () => {}));
   bolumAc(location.hash.slice(1) || "ozet");
@@ -252,7 +274,7 @@ const ust = (baslik, ac, sag = "") => `<div class="ust"><div><h1>${baslik}</h1>$
 function duzeltmeEkle(b, i, d, yeni, not) {
   const once = depoStok(i, d);
   if (yeni === once) return false;
-  b.set(doc(K("hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "duzeltme", miktar: Math.abs(yeni - once), onceki: once, sonraki: yeni, depoId: d, depoAd: depoAd(d), kim: kim(), uid: ben.uid, not: not || "yönetim paneli", zaman: serverTimestamp() });
+  hareketYaz(b, { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "duzeltme", miktar: Math.abs(yeni - once), onceki: once, sonraki: yeni, depoId: d, depoAd: depoAd(d), not: not || "yönetim paneli" });
   return true;
 }
 function stokYaz(b, i, degisim) {
@@ -269,7 +291,7 @@ async function hucreKaydet(i, d, deger) {
   const b = writeBatch(db);
   if (!duzeltmeEkle(b, i, d, yeni)) return;
   stokYaz(b, i, { [d]: yeni });
-  try { await b.commit(); bildir(`${i.ad}: ${depoAd(d)} ${sayiYaz(yeni)} ${i.birim || ""} yapıldı`); } catch (e) { bildir(hataYaz(e), true); }
+  try { await yolla(b); bildir(`${i.ad}: ${depoAd(d)} ${sayiYaz(yeni)} ${i.birim || ""} yapıldı`); } catch (e) { bildir(hataYaz(e), true); }
 }
 // Bir hareketi geri alır: kayıt silinmez, tersini yapan yeni bir kayıt eklenir
 async function geriAl(h) {
@@ -287,9 +309,9 @@ async function geriAl(h) {
   if (!ok) return;
   const b = writeBatch(db), yeni = {};
   for (const [dd, v] of Object.entries(degisim)) yeni[dd] = depoStok(i, dd) + v;
-  b.set(doc(K("hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "geriAl", ref: h.id, refTur: h.tur, miktar: m, onceki: depoStok(i, d), sonraki: yeni[d], depoId: d, depoAd: depoAd(d), hedefId: h.hedefId || null, degisim, kim: kim(), uid: ben.uid, zaman: serverTimestamp() });
+  hareketYaz(b, { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "geriAl", ref: h.id, refTur: h.tur, miktar: m, onceki: depoStok(i, d), sonraki: yeni[d], depoId: d, depoAd: depoAd(d), hedefId: h.hedefId || null, degisim });
   stokYaz(b, i, yeni);
-  try { await b.commit(); bildir("Geri alındı."); } catch (e) { bildir(hataYaz(e), true); }
+  try { await yolla(b); bildir("Geri alındı."); } catch (e) { bildir(hataYaz(e), true); }
 }
 async function partiYaz(islemler) {
   // Firestore tek seferde 500 işlem alır; 400'lük parçalara böl
@@ -384,7 +406,12 @@ function stokCiz() {
       else {
         const v = g.value.trim() === "" ? 0 : sayiOku(g.value);
         if (!isFinite(v) || v < 0) { bildir("Geçerli bir sayı yaz.", true); g.value = ilk; return; }
-        try { await updateDoc(D("ilaclar", i.id), { [g.dataset.alan]: v, guncel: serverTimestamp() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
+        try {
+          const b = writeBatch(db); b.update(D("ilaclar", i.id), { [g.dataset.alan]: v, guncel: serverTimestamp() });
+          // Alış fiyatı çalışanların göreceği geçmişe ve bildirime yazılmaz
+          if (g.dataset.alan === "altSinir") hareketYaz(b, { ilacId: i.id, ilacAd: i.ad, birim: "", tur: "duzenle", not: v ? `uyarı sınırı ${sayiYaz(v)} oldu` : "uyarı sınırı kaldırıldı" });
+          await yolla(b); bildir("Kaydedildi.");
+        } catch (e) { bildir(hataYaz(e), true); }
       }
       setTimeout(ciz, 0);
     });
@@ -414,9 +441,19 @@ async function ilacPenceresi(i) {
       const ref = doc(K("ilaclar")), stok = sayiOku(stokS) > 0 ? sayiOku(stokS) : 0, b = writeBatch(db);
       const stoklar = {}; if (dId) stoklar[dId] = stok;
       b.set(ref, { ...veri, stok, stoklar, olusturan: kim(), zaman: serverTimestamp() });
-      if (stok > 0 && dId) b.set(doc(K("hareketler")), { ilacId: ref.id, ilacAd: ad, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: dId, depoAd: depoAd(dId), kim: kim(), uid: ben.uid, not: "ilk kayıt", zaman: serverTimestamp() });
-      await b.commit(); bildir(`${ad} eklendi.`);
-    } else { await updateDoc(D("ilaclar", i.id), veri); bildir("Kaydedildi."); }
+      if (stok > 0 && dId) hareketYaz(b, { ilacId: ref.id, ilacAd: ad, birim, tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: dId, depoAd: depoAd(dId), not: "ilk kayıt" });
+      else hareketYaz(b, { ilacId: ref.id, ilacAd: ad, birim, tur: "yeni", not: "yeni ilaç eklendi" });
+      await yolla(b); bildir(`${ad} eklendi.`);
+    } else {
+      const ne = [], b = writeBatch(db);
+      if (ad !== i.ad) ne.push(`adı değişti (eski: ${i.ad})`);
+      if (kategori !== i.kategori) ne.push(`kategorisi ${kategori} oldu`);
+      if (birim !== i.birim) ne.push(`birimi ${birim} oldu`);
+      if (veri.altSinir !== (Number(i.altSinir) || 0)) ne.push(veri.altSinir ? `uyarı sınırı ${sayiYaz(veri.altSinir)} oldu` : "uyarı sınırı kaldırıldı");
+      b.update(D("ilaclar", i.id), veri);
+      if (ne.length) hareketYaz(b, { ilacId: i.id, ilacAd: ad, birim: "", tur: "duzenle", not: ne.join(", ") });
+      await yolla(b); bildir("Kaydedildi.");
+    }
   } catch (e) { bildir(hataYaz(e), true); }
 }
 async function topluIslem(ne) {
@@ -429,11 +466,13 @@ async function topluIslem(ne) {
       const v = await pencere({ baslik: `${secili.length} ilacın kategorisi`, alanlar: [{ et: "Yeni kategori", deger: "", liste: katlar, gerekli: true }], tamam: "Değiştir" });
       if (!v) return;
       await partiYaz(secili.map((i) => (b) => b.update(D("ilaclar", i.id), { kategori: v[0].trim(), guncel: serverTimestamp() })));
+      await ozetKaydi("Toplu düzenleme", `${secili.length} ilacın kategorisi ${v[0].trim()} oldu`);
       bildir("Kategori değişti.");
     } else if (ne === "sinir") {
       const v = await pencere({ baslik: `${secili.length} ilacın uyarı sınırı`, alanlar: [{ et: "Uyarı sınırı (0 = uyarı yok)", deger: "", gerekli: true }], tamam: "Ayarla" });
       if (!v) return; const s = sayiOku(v[0]); if (!isFinite(s) || s < 0) return bildir("Geçerli bir sayı yaz.", true);
       await partiYaz(secili.map((i) => (b) => b.update(D("ilaclar", i.id), { altSinir: s, guncel: serverTimestamp() })));
+      await ozetKaydi("Uyarı sınırları", s ? `${secili.length} ilaçta ${sayiYaz(s)} oldu` : `${secili.length} ilaçta kaldırıldı`);
       bildir("Uyarı sınırı ayarlandı.");
     } else if (ne === "tasi") {
       if (depolar.length < 2) return bildir("Taşımak için en az iki depo gerekli.", true);
@@ -446,12 +485,14 @@ async function topluIslem(ne) {
         return [(b) => b.set(doc(K("hareketler")), { ilacId: i.id, ilacAd: i.ad, birim: i.birim || "", tur: "aktar", miktar: m, onceki: m, sonraki: 0, depoId: a, depoAd: depoAd(a), hedefId: h, hedefAd: depoAd(h), hedefOnceki: depoStok(i, h), kim: kim(), uid: ben.uid, zaman: serverTimestamp() }),
           (b) => stokYaz(b, i, { [a]: 0, [h]: depoStok(i, h) + m })];
       }));
+      if (tasinacak.length) await ozetKaydi("Toplu taşıma", `${tasinacak.length} ilaç ${depoAd(a)} deposundan ${depoAd(h)} deposuna taşındı`);
       bildir(`${tasinacak.length} ilaç ${depoAd(h)} deposuna taşındı.`);
     } else if (ne === "sil") {
       const stoklu = secili.filter((i) => toplamStok(i) > 0).length;
       const v = await pencere({ baslik: `${secili.length} ilaç silinsin mi?`, metin: `${stoklu ? `<b>${stoklu} tanesinin stoğu var.</b> ` : ""}İlaçlar listeden kalkar; geçmişteki hareket kayıtları silinmez. Onaylamak için <b>SİL</b> yaz.`, alanlar: [{ et: "Onay", deger: "" }], tamam: "Sil", tehlike: true });
       if (!v) return; if (v[0].trim().toLocaleUpperCase("tr-TR") !== "SİL") return bildir("Onay yazılmadı, silinmedi.", true);
       await partiYaz(secili.map((i) => (b) => b.delete(D("ilaclar", i.id))));
+      await ozetKaydi("Toplu silme", `${secili.length} ilaç silindi`, { tur: "sil" });
       secim.clear(); bildir(`${secili.length} ilaç silindi.`);
     }
   } catch (e) { bildir(hataYaz(e), true); }
@@ -464,13 +505,13 @@ function hareketTablo(liste, geriA, islemli) {
   return `<div class="tablo-kap"><table><thead><tr><th>Zaman</th><th>İlaç</th><th>İşlem</th><th class="n">Miktar</th><th>Depo</th><th class="n">Önce → Sonra</th><th>Kim</th>${islemli ? "<th></th>" : ""}</tr></thead><tbody>
     ${liste.map((h) => {
       const geri = geriA.has(h.id);
-      const miktar = h.tur === "sayim" || h.tur === "duzeltme" ? `${h.sonraki - h.onceki > 0 ? "+" : ""}${sayiYaz(h.sonraki - h.onceki)}` : h.tur === "giris" ? `+${sayiYaz(h.miktar)}` : h.tur === "cikis" ? `−${sayiYaz(h.miktar)}` : sayiYaz(h.miktar);
+      const miktar = BILGI.includes(h.tur) ? "" : h.tur === "sayim" || h.tur === "duzeltme" ? `${h.sonraki - h.onceki > 0 ? "+" : ""}${sayiYaz(h.sonraki - h.onceki)}` : h.tur === "giris" ? `+${sayiYaz(h.miktar)}` : h.tur === "cikis" ? `−${sayiYaz(h.miktar)}` : sayiYaz(h.miktar);
       const depo = h.tur === "aktar" ? `${esc(duzAd(h.depoAd || depoAd(h.depoId)))} → ${esc(duzAd(h.hedefAd || depoAd(h.hedefId)))}` : h.tur === "geriAl" ? esc(Object.keys(h.degisim || {}).map(depoAd).join(", ")) : esc(duzAd(h.depoAd || ""));
       return `<tr${geri ? ' style="opacity:.55"' : ""}><td class="zayif" style="white-space:nowrap">${tarihYaz(tarihOf(h.zaman))}</td><td><b>${esc(h.ilacAd)}</b>${h.not && h.not !== "yönetim paneli" ? `<span class="alt">${esc(h.not)}</span>` : ""}</td>
         <td><span class="etiket e-${esc(h.tur)}">${esc(TUR_AD[h.tur] || h.tur)}</span>${h.tur === "geriAl" ? `<span class="alt">${esc(TUR_AD[h.refTur] || "")} geri alındı</span>` : ""}${geri ? `<span class="alt">geri alındı</span>` : ""}</td>
         <td class="n">${miktar} <span class="zayif">${esc(h.birim || "")}</span></td><td>${depo}</td>
         <td class="n zayif">${h.onceki != null && h.sonraki != null ? `${sayiYaz(h.onceki)} → ${sayiYaz(h.sonraki)}` : ""}</td><td>${esc(h.kim || "")}</td>
-        ${islemli ? `<td>${!geri && h.tur !== "geriAl" ? `<button class="btn" data-geri="${esc(h.id)}" title="Geri al">${ikon("geri")}Geri al</button>` : ""}</td>` : ""}</tr>`;
+        ${islemli ? `<td>${!geri && h.tur !== "geriAl" && !BILGI.includes(h.tur) ? `<button class="btn" data-geri="${esc(h.id)}" title="Geri al">${ikon("geri")}Geri al</button>` : ""}</td>` : ""}</tr>`;
     }).join("")}</tbody></table></div>`;
 }
 function hareketSuz() {
@@ -478,7 +519,7 @@ function hareketSuz() {
   return hareketler.filter((h) => {
     const t = tarihOf(h.zaman);
     return (!hf.ara || sade(h.ilacAd).includes(sade(hf.ara))) && (!hf.kisi || h.kim === hf.kisi) && (!hf.tur || h.tur === hf.tur)
-      && (!hf.depo || h.depoId === hf.depo || h.hedefId === hf.depo) && (!bas || (t && t >= bas)) && (!son || (t && t <= son));
+      && (!hf.depo || h.depoId === hf.depo || h.hedefId === hf.depo || (h.degisim && hf.depo in h.degisim)) && (!bas || (t && t >= bas)) && (!son || (t && t <= son));
   });
 }
 function hareketCiz() {
@@ -512,14 +553,14 @@ function hareketCiz() {
 function azalanCiz() {
   const satirlar = [];
   for (const d of depolar) for (const i of ilaclar) if (azMi(i, d.id)) satirlar.push({ i, d });
-  $("icerik").innerHTML = ust("Azalanlar", "Uyarı sınırına inen ilaçlar, depo depo. Sipariş listesi olarak Excel'e alınabilir.",
+  $("icerik").innerHTML = ust("Azalanlar", "Uyarı sınırına inen ve biten ilaçlar, depo depo. Depoya özel sınırlar telefondan, Azalanlar sayfasından ayarlanır. Sipariş listesi olarak Excel'e alınabilir.",
     satirlar.length ? `<button class="btn" id="azExcel">${ikon("aktar")}Sipariş listesi (Excel)</button>` : "") + `
     <div class="kart">${satirlar.length ? `<div class="tablo-kap"><table><thead><tr><th>İlaç</th><th>Depo</th><th class="n">Kalan</th><th class="n">Uyarı sınırı</th><th class="n">Toplam (bütün depolar)</th></tr></thead><tbody>
-      ${satirlar.map(({ i, d }) => `<tr><td><b>${esc(i.ad)}</b><span class="alt">${esc(i.kategori || "")}</span></td><td>${esc(duzAd(d.ad))}</td><td class="n" style="color:var(--kirmizi);font-weight:600">${sayiYaz(depoStok(i, d.id))} ${esc(i.birim || "")}</td><td class="n">${sayiYaz(i.altSinir)}</td><td class="n">${sayiYaz(toplamStok(i))}</td></tr>`).join("")}
+      ${satirlar.map(({ i, d }) => `<tr><td><b>${esc(i.ad)}</b><span class="alt">${esc(i.kategori || "")}</span></td><td>${esc(duzAd(d.ad))}</td><td class="n" style="color:var(--kirmizi);font-weight:600">${sayiYaz(depoStok(i, d.id))} ${esc(i.birim || "")}</td><td class="n">${sayiYaz(sinirOf(i, d.id))}</td><td class="n">${sayiYaz(toplamStok(i))}</td></tr>`).join("")}
     </tbody></table></div>` : `<div class="bos">Azalan ilaç yok.</div>`}</div>`;
   if ($("azExcel")) $("azExcel").onclick = async () => {
     const X = await xlsx();
-    const ws = X.utils.json_to_sheet(satirlar.map(({ i, d }) => ({ "İlaç": i.ad, "Kategori": i.kategori || "", "Depo": duzAd(d.ad), "Kalan": depoStok(i, d.id), "Birim": i.birim || "", "Uyarı sınırı": Number(i.altSinir || 0), "Bütün depolarda": toplamStok(i) })));
+    const ws = X.utils.json_to_sheet(satirlar.map(({ i, d }) => ({ "İlaç": i.ad, "Kategori": i.kategori || "", "Depo": duzAd(d.ad), "Kalan": depoStok(i, d.id), "Birim": i.birim || "", "Uyarı sınırı": sinirOf(i, d.id), "Bütün depolarda": toplamStok(i) })));
     const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Siparis");
     X.writeFile(wb, `Deppo Siparis ${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
@@ -545,7 +586,7 @@ let durgunGun = Number(ls("ma_durgun")) || 60;
 function durgunCiz() {
   const sinir = Date.now() - durgunGun * 864e5;
   const son = {};
-  hareketler.forEach((h) => { const t = tarihOf(h.zaman); if (t && (!son[h.ilacId] || t > son[h.ilacId])) son[h.ilacId] = t; });
+  hareketler.forEach((h) => { if (BILGI.includes(h.tur)) return; const t = tarihOf(h.zaman); if (t && (!son[h.ilacId] || t > son[h.ilacId])) son[h.ilacId] = t; });
   const liste = ilaclar.filter((i) => toplamStok(i) > 0 && (!son[i.id] || son[i.id].getTime() < sinir)).sort((a, b) => (son[a.id] || 0) - (son[b.id] || 0));
   const enEski = hareketler.length ? tarihOf(hareketler[hareketler.length - 1].zaman) : null;
   $("icerik").innerHTML = ust("Hareketsiz İlaçlar", `Stokta olup son ${durgunGun} günde hiç giriş, çıkış ya da sayım görmemiş ilaçlar. Rafta bekleyen para.`,
@@ -573,8 +614,9 @@ function depolarCiz() {
     if (depolar.some((d) => sade(d.ad) === sade(ad))) return bildir("Bu adla bir depo var.", true);
     const ref = doc(K("depolar")), b = writeBatch(db);
     b.set(ref, { ad, sira: depolar.reduce((a, d) => Math.max(a, d.sira || 0), 0) + 1, olusturan: kim(), zaman: serverTimestamp() });
+    hareketYaz(b, { ilacId: null, ilacAd: duzAd(ad), birim: "", tur: "depo", depoId: ref.id, not: "yeni depo eklendi" });
     if (!depolar.length) for (const i of ilaclar) if (!i.stoklar || typeof i.stoklar !== "object") b.update(D("ilaclar", i.id), { stoklar: { [ref.id]: Number(i.stok || 0) } });
-    try { await b.commit(); bildir(`${ad} eklendi.`); } catch (e) { bildir(hataYaz(e), true); }
+    try { await yolla(b); bildir(`${ad} eklendi.`); } catch (e) { bildir(hataYaz(e), true); }
   };
   const tasi = async (n, yon) => {
     const a = depolar[n], b2 = depolar[n + yon]; if (!a || !b2) return;
@@ -587,7 +629,7 @@ function depolarCiz() {
   document.querySelectorAll("[data-asagi]").forEach((x) => x.onclick = () => tasi(Number(x.dataset.asagi), 1));
   document.querySelectorAll("[data-adla]").forEach((x) => x.onclick = async () => {
     const d = depoBul(x.dataset.adla); const v = await pencere({ baslik: "Depo adı", alanlar: [{ et: "Yeni ad", deger: d.ad, gerekli: true }], tamam: "Kaydet" });
-    if (!v) return; try { await updateDoc(D("depolar", d.id), { ad: v[0].trim() }); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
+    if (!v || v[0].trim() === d.ad) return; try { const b = writeBatch(db); b.update(D("depolar", d.id), { ad: v[0].trim() }); hareketYaz(b, { ilacId: null, ilacAd: duzAd(v[0]), birim: "", tur: "depo", depoId: d.id, not: `deponun adı değişti (eski: ${duzAd(d.ad)})` }); await yolla(b); bildir("Kaydedildi."); } catch (e) { bildir(hataYaz(e), true); }
   });
   document.querySelectorAll("[data-dsil]").forEach((x) => x.onclick = async () => {
     const d = depoBul(x.dataset.dsil), dolu = ilaclar.filter((i) => depoStok(i, d.id) !== 0);
@@ -595,8 +637,9 @@ function depolarCiz() {
     if (!(await pencere({ baslik: `${duzAd(d.ad)} silinsin mi?`, metin: "Depo boş. Geçmişteki hareket kayıtları kalır.", tamam: "Sil", tehlike: true }))) return;
     try {
       const b = writeBatch(db); b.delete(D("depolar", d.id));
+      hareketYaz(b, { ilacId: null, ilacAd: duzAd(d.ad), birim: "", tur: "depo", depoId: d.id, not: "depo silindi" });
       ilaclar.forEach((i) => { if (i.stoklar && d.id in i.stoklar) { const s = { ...i.stoklar }; delete s[d.id]; b.update(D("ilaclar", i.id), { stoklar: s }); } });
-      await b.commit(); bildir("Depo silindi.");
+      await yolla(b); bildir("Depo silindi.");
     } catch (e) { bildir(hataYaz(e), true); }
   });
 }
@@ -750,7 +793,7 @@ async function excelOku(dosya) {
         if (stok > 0) islemler.push((b) => b.set(doc(K("hareketler")), { ilacId: ref.id, ilacAd: p.ad, birim: p.birim || "Adet", tur: "giris", miktar: stok, onceki: 0, sonraki: stok, depoId: p.depo, depoAd: depoAd(p.depo), kim: kim(), uid: ben.uid, not: "Excel'den yükleme", zaman: serverTimestamp() }));
       }
     }
-    try { await partiYaz(islemler); bildir(`${plan.length} satır işlendi.`); $("xOnizleme").innerHTML = ""; }
+    try { await partiYaz(islemler); await ozetKaydi("Excel'den yükleme", `${plan.length} satır işlendi`); bildir(`${plan.length} satır işlendi.`); $("xOnizleme").innerHTML = ""; }
     catch (e) { bildir(hataYaz(e), true); $("xUygula").disabled = false; $("xUygula").textContent = "Uygula"; }
   };
 }

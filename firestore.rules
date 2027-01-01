@@ -162,6 +162,19 @@ service cloud.firestore {
         allow read: if uye();
         allow write: if tam();
       }
+      // Dükkanın genel ayarı (genel uyarı sınırı)
+      match /ayar/{belge} {
+        allow read: if uye();
+        allow create, update: if tam() && belge == "genel";
+      }
+      // Bildirim aboneliği: her telefon yalnızca kendi kaydını yazar
+      match /aboneler/{uid} {
+        allow read: if uye();
+        allow create, update: if uye() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["endpoint", "p256dh", "auth", "azalan", "islem", "zaman"])
+          && request.resource.data.endpoint is string && request.resource.data.endpoint.size() < 1000;
+        allow delete: if tam() || (girdi() && request.auth.uid == uid);
+      }
       // Hareketler: silinmez, değiştirilmez
       match /hareketler/{id} {
         allow read: if uye();
