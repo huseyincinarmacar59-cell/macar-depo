@@ -10,6 +10,26 @@ service cloud.firestore {
     function kok(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
 
     // =====================================================================
+    // MACAR PANEL: programların kilidi, duyurusu, yenileme isteği, ödenen ayları.
+    // Yalnızca patron yazar. Programlar kendi durumunu okur; müşteri bilgisi yoktur.
+    // =====================================================================
+    match /programlar/{program} {
+      function bilinen() { return program in ["zeka", "talimat", "gubre", "depo"]; }
+      allow get: if true;
+      allow list: if patron();
+      allow create, update: if patron() && bilinen();
+      allow delete: if false;
+      match /cihazlar/{uid} {
+        allow read, delete: if patron();
+        allow create, update: if girdi() && request.auth.uid == uid && bilinen()
+          && request.resource.data.keys().hasOnly(["cihaz", "surum", "son"])
+          && request.resource.data.cihaz is string && request.resource.data.cihaz.size() <= 40
+          && request.resource.data.surum is string && request.resource.data.surum.size() <= 20
+          && request.resource.data.son == request.time;
+      }
+    }
+
+    // =====================================================================
     // ESKİ VERİ (Macar Tarım, kök koleksiyonlar). HİÇBİR ŞEY SİLİNMEZ.
     // Deppo'ya taşınana kadar eski düzende çalışır; taşıma başlayınca
     // (durum/tasindi belgesi oluşunca) salt okunur kalır.
