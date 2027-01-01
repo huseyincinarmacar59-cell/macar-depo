@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Anahtar = "AIzaSyANp6T99lwUHCk49x4M2P5XfJA9us4mJAI"
 $Klasor = Split-Path $PSScriptRoot -Parent
-function Ac($s) { [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
+function SifreMetni($s) { [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
 Write-Host ""; Write-Host "  DEPPO YEDEK KURULUMU"; Write-Host "  Yedekler buraya inecek: $Klasor"; Write-Host ""
 try {
   $dosya = Join-Path $Veri "giris.json"; $gecerli = $false
@@ -12,7 +12,7 @@ try {
   if (-not $gecerli) {
     $kod = (Read-Host "  Dükkan kodu").Trim().ToLowerInvariant()
     if ($kod -notmatch '^[a-z0-9-]{3,24}$') { throw "Dükkan kodu hatalı." }
-    $sifre = Ac (Read-Host "  Dükkan şifresi (yazarken yıldız görünür)" -AsSecureString)
+    $sifre = SifreMetni (Read-Host "  Dükkan şifresi (yazarken yıldız görünür)" -AsSecureString)
     Write-Host ""; Write-Host "  Giriş yapılıyor..."
     $h = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("macar-depo|" + $sifre)); $sifre = $null
     $ozet = -join ($h | ForEach-Object { $_.ToString("x2") })
