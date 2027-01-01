@@ -810,7 +810,8 @@ async function yedekYukle(dosya) {
     await partiYaz([
       ...v.depolar.map((d) => (b) => b.set(D("depolar", d.id), tarihCevir(d))),
       ...v.ilaclar.map((i) => (b) => b.set(D("ilaclar", i.id), tarihCevir(i))),
-      ...eksikH.map((h) => (b) => b.set(D("hareketler", h.id), tarihCevir(h)))
+      ...eksikH.map((h) => (b) => b.set(D("hareketler", h.id), tarihCevir(h))),
+      ...(Number(v.genelSinir) > 0 ? [(b) => b.set(D("ayar", "genel"), { genelSinir: Number(v.genelSinir), kim: kim(), zaman: serverTimestamp() })] : [])
     ]);
     bildir("Yedek geri yüklendi.");
   } catch (e) { bildir(hataYaz(e), true); }
